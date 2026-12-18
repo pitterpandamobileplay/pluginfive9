@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Vigia Five9",
+  "version": "0.3.1",
+  "description": "Fase 1: avisa o coordenador sobre técnicos em Listo com canal desligado, pausas (com som e tempo de cada pausa) e habilidades inativas. Não altera nada no Five9.",
+  "content_scripts": [
+    {
+      "matches": ["https://*.five9.com/clients/supervisor/*"],
+      "js": ["vigia.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "vigia-five9@interno",
+      "strict_min_version": "128.0"
+    }
+  }
+}

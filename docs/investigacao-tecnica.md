@@ -1,0 +1,141 @@
+# Investigação técnica da tela de supervisão do Five9
+
+Notas de como a tela **Supervisor de Escritorio Plus** do Five9 funciona por dentro. É a base do Vigia Five9.
+
+- Investigação feita em 18/12/2026, **só com leitura**: nenhum estado de técnico foi alterado durante o estudo. A única exceção foi uma mudança manual feita por um coordenador, para gravar a chamada.
+- Nomes de técnicos, IDs e nomes de filas foram trocados por marcadores como `{agentId}` e `tecnico.exemplo`.
+
+> **Aviso:** tudo aqui é observação do comportamento interno da página, **não é uma API documentada pela Five9**. Uma atualização da Five9 pode mudar endereços, nomes e formatos. A versão estudada aparece no caminho dos arquivos: `supervisor.v13.0.592`.
+
+---
+
+## 1. Ambiente
+| Item | Valor |
+|---|---|
+| Aplicação | Supervisor de Escritorio Plus v13.0.592 |
+| URL depois do login | `https://app.<farm>.eu.five9.com/clients/supervisor/index.html?role=DomainSupervisor` |
+| Tecnologia | Backbone 1.3 / Marionette, componentes React, jQuery 3.6, módulos AMD via RequireJS |
+| API pública da Five9 | **Fechada para o cliente**, sem acesso externo. Por isso a solução trabalha dentro da página |
+
+A tabela "Todos los técnicos" é feita de `div`s, sem `canvas` nem `iframe`. Com cerca de 50 técnicos logados, todas as linhas estão na página, sem rolagem virtual.
+
+---
+
+## 2. Modelo de dados em memória (fonte principal)
+A página mantém em memória o estado de todos os técnicos e o atualiza por WebSocket. É a fonte mais estável: **não depende de colunas, filtros ou layout** do painel de cada coordenador.
+
+```js
+var root = require.s.contexts._.defined['root'];        // módulo AMD já carregado pela página
+var S    = root.Supervisor(Five9.Context.SupervisorId);  // supervisor logado
+
+S.Stats().get('AGENT_STATE').get('values');  // estado em tempo real de cada técnico
+S.Agents().toJSON();                         // cadastro de cada técnico (canais, habilidades)
+```
+
+### 2.1 `AGENT_STATE`: estado em tempo real
+Um item por técnico do domínio, inclusive os deslogados. Campos usados:
+
+| Campo | Exemplo | Uso |
+|---|---|---|
+| `id` | `"{agentId}"` | chave do técnico |
+| `state` | `READY`, `NOT_READY`, `ON_CALL`, `ACW`, `LOGGED_OUT` | `LOGGED_OUT` = fora do Five9. É o estado **de voz** |
+| `presence.currentState.readyChannels` | `["CALL","CHAT","EMAIL","VOICE_MAIL"]` | **canais em que o técnico está Listo**. Vazio = No listo |
+| `presence.currentState.notReadyReasonCode` | `"{reasonCodeId}"` ou `0` | motivo da pausa |
+| `presence.changeTimestamp` | epoch ms | quando a presença mudou pela última vez |
+| `reasonCodeSince` | epoch ms | início do motivo atual. **O Five9 pode reiniciar esse valor** sem trocar de motivo, por exemplo numa ligação durante a pausa |
+| `stateSince`, `notReadyStateSince`, `loggedOutStateSince` | epoch ms | início de cada estado |
+| `channelAvailability.{Voice,Voicemail,Chat,Email}.status` | `available`, `full`, `not-ready`, `not-enabled` | cor dos botões de carga na tabela |
+
+Pontos importantes:
+- **O estado (`state`) e a presença são coisas diferentes.** Um técnico só de Chat aparece com `state = NOT_READY` (voz) e `readyChannels = ["CHAT"]`, e a tabela mostra "Listo (Texto)". O que define Listo ou No listo é `readyChannels`.
+- **Em ligação ou em ACW, o Correo de voz aparece `not-ready` em `channelAvailability`**, mesmo estando em `readyChannels`. Por isso as regras usam `readyChannels`, e não as cores da tabela.
+
+### 2.2 `Agents()`: cadastro dos técnicos
+| Campo | Exemplo | Uso |
+|---|---|---|
+| `userName` | `tecnico.exemplo@empresa` | nome exibido (parte antes do `@`) |
+| `availableChannels` | `["CHAT","CALL","EMAIL","VOICE_MAIL"]` | **canais que o técnico tem cadastrados** |
+| `enabledChannels` | `{"CHAT":{"capacity":2}, …}` | capacidade por canal |
+| `skills` | `[{"id":"…","name":"COLA_…","level":1,"active":true}]` | habilidades (filas), prioridade e se estão ativas |
+
+Alguns técnicos têm só um canal cadastrado (por exemplo, só `CHAT`). Para eles, "Listo (Texto)" é o normal, não uma desconexão.
+
+### 2.3 Nomes dos motivos de pausa
+`GET /supsvcs/rs/svc/orgs/{tenantId}/reason_codes` devolve `[{ "id": "…", "name": "WC" }, …]`.
+
+Motivos vistos neste domínio: WC, Gestión de Evidencias, Meal (= Comida), Cita Programada, Reunión, Supervisión, Interacciones Completas, Revision Tickets, Sistemas, Pausa activa, Gestión de Buzones, Break, Training, entre outros. Existe também o "Not Ready" do sistema (código `0`).
+
+O `tenantId` está em `Five9.Context.TenantId`.
+
+### 2.4 Atualização em tempo real
+A página recebe as mudanças por WebSocket. Eventos que interessam:
+
+| Evento | Conteúdo |
+|---|---|
+| `AgentReadyPresencesUpdate` / `agentsReadyPresences` | presenças, no formato mapa `agentId → letras`: `c`=CALL, `v`=VOICE_MAIL, `h`=CHAT, `e`=EMAIL, `s`=SOCIAL, `i`=VIDEO. Vazio = No listo, `o` = deslogado |
+| `ActiveSkillsUpdated`, `AgentAddedToSkill`, `AgentRemovedFromSkill` | mudanças de habilidades |
+
+Os modelos em memória (seção 2) já refletem esses eventos. O Vigia não precisa ouvir o WebSocket diretamente.
+
+---
+
+## 3. Chamadas da página (sessão do coordenador logado)
+As chamadas abaixo usam a sessão do navegador. Não há chave nem senha no código.
+
+### 3.1 Leitura
+| Chamada | Retorno |
+|---|---|
+| `GET /supsvcs/rs/svc/supervisors/{supervisorId}/agents` | cadastro dos técnicos (sem `skills`) |
+| `GET /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}` | cadastro de um técnico (sem `skills`) |
+| `GET /supsvcs/rs/svc/orgs/{tenantId}/reason_codes` | motivos de pausa |
+| `GET …/agents/{agentId}/active_skills` | **não existe** (responde 435). As habilidades só estão no modelo em memória |
+
+### 3.2 Religar canais ("Cambiar de estado"), para a fase 2
+**Confirmado ao gravar uma mudança manual feita pelo coordenador:**
+```
+PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}/presence
+{"readyChannels": ["CALL", "VOICE_MAIL", "CHAT"]}
+→ 200
+```
+- Os canais enviados devem ser os do cadastro do técnico (`availableChannels`). No exemplo gravado o técnico não tinha EMAIL, então "Texto" virou só `CHAT`.
+- Se o pedido incluir um canal que o técnico não tem, o servidor recusa: "Attempt to set not permitted channels".
+- `notReadyReasonCodeId` não é necessário para pôr em Listo.
+- Canais possíveis: `CALL`, `VOICE_MAIL`, `CHAT`, `EMAIL`, `SOCIAL`, `VIDEO`. Na tela, "Texto" = `CHAT` + `EMAIL`.
+- A própria página tem a função equivalente: `S.Agent(agentId).setPresence(...)`.
+- Existe uma variante mais nova no serviço `agent-sessions` (`POST …/agents/{id}/session:ready` com `{"channels":[…]}`). **Esta tela não a usa.**
+
+### 3.3 Habilidades ("Ver/Editar habilidades"): só para referência
+**Por decisão da supervisão, o Vigia não altera habilidades.** Gravado ao editar a prioridade de um técnico:
+```
+PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}
+{"userName": "…", "skills": [{"id": "…", "level": 1, "active": true}, …]}
+→ 204
+
+PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}/active_skills
+["{skillId}", "{skillId}", …]
+→ 200
+```
+Função equivalente na página: `S.Agent(agentId).setSkillsState([...])`.
+
+---
+
+## 4. Leitura da tabela (alternativa, não usada)
+Antes de achar o modelo em memória, a tabela foi estudada como fonte. Ficou registrado caso seja útil:
+- Grade: `.f9-widget-grid`, cujo cabeçalho contém "TODOS LOS TECNICOS".
+- Linha: `.f9-widget-grid-row[data-id="{agentId}"]`.
+- Célula: `[data-column-id="…"]`, com o valor bruto em `[data-raw-value]`.
+  - Colunas: `nameUsernameCombined`, `state`, `presenceLabel`, `stateSince`, `workloadVoice`, `workloadVoicemail`, `workloadChat`, `workloadEmail`.
+- Menu de ações do técnico: `#AgentActionDropdown-{agentId}`.
+
+**Por que não é usada:** depende das colunas e filtros que cada coordenador escolhe no painel.
+
+---
+
+## 5. Observações da operação (sem nomes)
+- **Habilidades inativas:** numa leitura da manhã, cerca de 15 técnicos logados tinham habilidades desativadas. Algumas filas aparecem inativas em muitos técnicos ao mesmo tempo, o que indica uma decisão da supervisão. Por isso o Vigia só avisa sobre habilidades e não as reativa.
+- **Técnicos só de Chat:** alguns técnicos têm só `CHAT` cadastrado. Se isso está correto ainda está sendo verificado pela coordenação.
+
+## 6. Riscos
+- **Depende da página:** uma atualização da Five9 pode mudar os módulos (`root`, `AGENT_STATE`), os campos ou os endereços.
+- **Só funciona com a tela aberta:** a solução roda com a tela de supervisão aberta e logada.
+- **Interfaces internas:** usar as interfaces internas da página não é uma API documentada. Validar com a TI e com o contrato da Five9.

@@ -1,0 +1,86 @@
+# Vigia Five9
+
+Extensão de navegador que ajuda a coordenação de um contact center a acompanhar os técnicos na tela de supervisão do **Five9** (Supervisor de Escritorio Plus). Ela vigia, em tempo real, quem está em Listo com canais desligados, quem entrou em pausa e por quanto tempo, e quem tem habilidades (filas) desativadas.
+
+> Projeto independente, **sem vínculo com a Five9**. Ele usa as interfaces internas da própria tela de supervisão, que podem mudar em atualizações da Five9. Veja [Riscos](docs/investigacao-tecnica.md#6-riscos).
+
+---
+
+## O problema
+- Os técnicos podem tirar canais (Voz, Correo de voz, Texto) do seu estado **Listo**. O Five9 não permite bloquear isso, porque eles precisam da mesma liberdade para as pausas permitidas (WC, Comida, Cita Programada…).
+- Hoje o coordenador procura esses casos na tabela e religa os canais um a um pelo menu **"Cambiar de estado"**. É manual, lento e fácil de deixar passar.
+- As pausas precisam ser acompanhadas pela supervisão, que decide se cada uma procede.
+- A API do Five9 não está aberta para consultas externas. **A solução precisa funcionar dentro da própria tela de supervisão.**
+
+## A solução
+Uma extensão que roda dentro da tela de supervisão, **na sessão de cada coordenador**. Cada um entra com o seu próprio usuário e senha do Five9. A extensão lê os dados que a tela já recebe em tempo real e mostra um painel de avisos.
+
+| Fase | O que faz | Situação |
+|---|---|---|
+| **1. Vigiar e avisar** | Painel, avisos e som. **Não altera nada no Five9** | ✅ pronta, **em teste** |
+| **2. Religar canais** | Religa sozinho os canais de quem está em Listo sem todos os canais | 🗓️ planejada ([roadmap](docs/roadmap.md)) |
+| Habilidades | Só avisa. A supervisão mantém o controle | por decisão, a extensão não altera |
+
+## Fase 1: o que o painel mostra
+- 🔴 **Em Listo com canal desligado:** técnico em Listo com algum canal do seu cadastro desligado há mais de 15 s, com há quanto tempo está assim.
+- 🟡 **Em pausa:** motivo e tempo na pausa. Toca um **som** quando alguém entra em pausa ou troca de pausa.
+- ⚪ **Pausas encerradas hoje:** histórico com a **duração de cada pausa** e o que veio depois (outra pausa, Listo ou Desconectado).
+- 🟣 **Com habilidades inativas:** técnicos logados com filas desativadas.
+- **Janela própria (⧉):** no Edge, Chrome, Opera e Brave, o painel pode ficar numa **janela flutuante sobre todas as janelas**. No Firefox, abre uma janela separada comum.
+
+Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
+
+## Compatibilidade
+| Navegador | Painel, avisos e som | Janela sobre todas as janelas |
+|---|---|---|
+| Microsoft Edge, Google Chrome | ✅ | ✅ |
+| Opera, Brave | ✅ | ✅ |
+| Firefox 128+ | ✅ | ❌ (janela separada comum) |
+
+## Segurança e privacidade
+- **Sem credenciais:** a extensão **não pede, não vê e não guarda** usuário nem senha. Ela usa a sessão de quem fez o login.
+- **Só leitura na fase 1:** a única chamada de rede própria lê os nomes dos motivos de pausa.
+- **Nada sai do navegador:** preferências e histórico do dia ficam no `localStorage` do próprio navegador, e nada é enviado para servidores de terceiros.
+- **Repositório sem dados da operação:** nenhum nome de técnico, ID, usuário ou senha está versionado. O `.gitignore` bloqueia arquivos de acesso locais e as saídas das ferramentas de investigação.
+
+## Estrutura do repositório
+```
+.
+├── README.md                    este arquivo
+├── CHANGELOG.md                 histórico de versões da extensão
+├── extensao/                    a extensão (Manifest V3)
+│   ├── manifest.json
+│   ├── vigia.js                 todo o código: leitura, regras, painel, som, janela própria
+│   └── LEIAME.md                instalação e uso, para coordenadores
+├── docs/
+│   ├── investigacao-tecnica.md  como a tela do Five9 funciona por dentro (dados, eventos, chamadas)
+│   ├── arquitetura.md           como o Vigia funciona: ciclo, regras, interface, armazenamento
+│   ├── fase1-plano-de-testes.md checklist de testes da fase 1
+│   └── roadmap.md               fases, decisões tomadas e pendentes
+└── ferramentas/                 scripts PowerShell para investigar e testar com um Edge de depuração
+    └── README.md
+```
+
+## Início rápido
+**Instalar (Edge ou Chrome):**
+1. Abra `edge://extensions` ou `chrome://extensions`.
+2. Ative o **Modo de desenvolvedor**.
+3. Clique em **Carregar sem pacote** e escolha a pasta `extensao/`.
+4. Abra a tela de supervisão do Five9. O painel aparece no canto inferior direito.
+
+Para o Firefox e para a distribuição pela TI, veja [extensao/LEIAME.md](extensao/LEIAME.md).
+
+**Desenvolver e testar sem instalar:**
+```powershell
+cd ferramentas
+.\abrir-edge-depuracao.ps1        # o coordenador faz o login na janela aberta
+.\aguardar-login.ps1
+.\injetar-vigia.ps1 -AbrirJanela
+```
+Veja [ferramentas/README.md](ferramentas/README.md) e [docs/arquitetura.md](docs/arquitetura.md).
+
+## Testes
+O checklist da fase 1 está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só começa depois que a fase 1 for validada pelos coordenadores.
+
+## Versão atual
+**0.3.1.** Veja o [CHANGELOG](CHANGELOG.md).

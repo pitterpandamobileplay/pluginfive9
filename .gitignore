@@ -1,0 +1,43 @@
+# ------------------------------------------------------------------
+# Dados de acesso e informações locais: NUNCA versionar
+# ------------------------------------------------------------------
+info.txt
+*.local.*
+.env
+.env.*
+*credenciais*
+*credentials*
+*senha*
+*password*
+*secret*
+*.pem
+*.key
+*.pfx
+
+# ------------------------------------------------------------------
+# Saídas das ferramentas de investigação
+# (podem conter nomes de técnicos, IDs e dados da operação)
+# ------------------------------------------------------------------
+*.log
+*.har
+*.png
+*.jpg
+capturas/
+gravacoes/
+snapshots/
+
+# Perfil do navegador de depuração
+edge-five9/
+edge-profile/
+
+# Pacotes gerados da extensão
+*.zip
+*.crx
+*.xpi
+
+# Sistema e editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

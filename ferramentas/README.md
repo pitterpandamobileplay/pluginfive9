@@ -1,0 +1,40 @@
+# Ferramentas de investigação e teste
+
+Scripts em PowerShell 5.1 (já vem no Windows, sem instalar nada) que leem a tela de supervisão do Five9 aberta num **Edge de depuração**. Eles foram usados na investigação inicial ([docs/investigacao-tecnica.md](../docs/investigacao-tecnica.md)) e servem de novo quando uma atualização da Five9 quebrar algo.
+
+**Princípios:**
+- **O login é sempre feito pelo coordenador.** Nenhum script digita, recebe ou guarda usuário e senha.
+- **Os scripts só leem.** A única exceção é o `injetar-vigia.ps1`, que carrega o próprio Vigia, também só de leitura na fase 1.
+- **O que os scripts geram pode conter nomes de técnicos e IDs.** Esses arquivos ficam em `%TEMP%`, e `*.log`, `*.png` e `*.har` estão no `.gitignore`.
+
+| Script | O que faz |
+|---|---|
+| `abrir-edge-depuracao.ps1` | Abre um Edge separado, com perfil próprio e porta de depuração local 9222, na tela de login do Five9 |
+| `aguardar-login.ps1` | Espera a tela de supervisão terminar de carregar depois do login |
+| `injetar-vigia.ps1` | Carrega `extensao/vigia.js` na página sem instalar. Com `-AbrirJanela`, abre também a janela própria |
+| `gravar-rede.ps1` | Grava as chamadas de alteração (PUT/POST) que a tela faz quando o coordenador age manualmente, sem cabeçalhos |
+| `cdp.ps1` | Funções comuns (Chrome DevTools Protocol) usadas pelos outros scripts |
+
+## Fluxo típico
+```powershell
+cd ferramentas
+.\abrir-edge-depuracao.ps1     # 1. abre o Edge de depuração
+                               # 2. o coordenador faz o login e abre a tela de supervisão
+.\aguardar-login.ps1           # 3. espera a tela carregar
+.\injetar-vigia.ps1 -AbrirJanela   # 4. testa a versão local do Vigia
+```
+
+Para entender uma ação da tela:
+```powershell
+.\gravar-rede.ps1 -Minutos 10   # e então fazer a ação manualmente na tela
+```
+
+Para ler algo da página diretamente:
+```powershell
+. .\cdp.ps1
+$t = Get-SupervisorTarget
+Invoke-CdpEval $t.webSocketDebuggerUrl "Five9.Context.SupervisorId ? 'logado' : 'não logado'"
+```
+
+## Segurança
+Enquanto o Edge de depuração estiver aberto, qualquer programa deste computador pode controlá-lo pela porta 9222, que só aceita conexões locais. **Feche essa janela quando terminar.** Use-a só para investigação e testes, não no dia a dia.
