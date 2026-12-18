@@ -1,6 +1,6 @@
 # Vigía Five9, fase 1: plano de testes
 
-Versão da extensão: **0.5.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
+Versão da extensão: **0.6.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
 
 **Como preencher:** marque ✅ quando passar e ❌ quando falhar, e anote em **Observação** o que viu. Para os testes de canais, pausas e habilidades, combine antes com **um técnico de teste** que possa mudar de estado quando você pedir.
 
@@ -30,6 +30,24 @@ Versão da extensão: **0.5.0**. Como instalar: [extensao/LEIAME.md](../extensao
 | B9 | Filtrar habilidades | Abrir "Con habilidades inactivas" e escolher uma habilidade em "Filtrar:" | Só aparecem técnicos com essa habilidade inativa, e a escolha não se perde sozinha com as atualizações. O ✕ tira o filtro | | |
 | B10 | Filtro com pausa vazia | Filtrar por uma pausa e esperar o último técnico sair dela | O botão continua com "· 0" e a lista diz "Ningún técnico con este filtro ahora" | | |
 | B11 | Avisos com filtro | Com o filtro em Comida, um técnico entra em WC | O aviso, a animação e o som do WC aparecem normalmente | | |
+| B12 | Habilidades na dica | Passar o mouse sobre o nome de um técnico em qualquer seção | Aparecem as habilidades ativas e inativas, com a prioridade | | |
+| B13 | Cabeçalho cabe | Estreitar o painel ou a janela própria | Todos os botões (✨ 🔔 — ⧉) continuam visíveis; o título encolhe antes | | |
+
+## B2. Disponíveis e busca
+| # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
+|---|---|---|---|---|---|
+| L1 | Total de disponíveis | Comparar a pílula verde com a grade do Five9: técnicos em Listo, sem interação e com todos os canais | Os números batem | | |
+| L2 | Chat não é disponível | Um técnico em Listo recebe um chat | Ele sai de "Listos y disponibles" em poucos segundos e volta quando o chat termina, com o tempo livre recomeçando do zero | | |
+| L3 | Ligação | Um técnico disponível atende uma ligação | Sai da lista durante a ligação e o ACW, e volta depois | | |
+| L4 | Canal faltando | Um técnico disponível desliga um canal | Sai de "disponibles" e aparece em "En Listo con canal desconectado" | | |
+| L5 | Só Chat | Um técnico que só tem Chat cadastrado, em "Listo (Texto)" e sem chat aberto | Aparece como disponível | | |
+| L6 | Rodapé | Ler o rodapé | "N técnicos conectados: X disponibles, Y atendiendo, Z en pausa", coerente com as seções | | |
+| L7 | Buscar por nome | Digitar parte do nome de um técnico, com ou sem acento | Aparece o técnico com o estado, o tempo e todas as habilidades (inativas riscadas, P1/P2 = prioridade) | | |
+| L8 | Buscar desconectado | Buscar um técnico que não está logado | Aparece com ⚫ "Desconectado" e as habilidades | | |
+| L9 | Buscar por habilidade | Digitar parte do nome de uma fila (ex.: "castellano") | Aparecem os técnicos que a têm, com ela destacada e riscada onde está inativa; "+N habilidades más" mostra o resto | | |
+| L10 | Busca estável | Digitar e esperar 10 s | O texto e o cursor continuam no campo; os resultados se atualizam | | |
+| L11 | Apagar | Apertar Esc ou clicar em ✕ | A busca e os resultados somem | | |
+| L12 | Sem atalhos do Five9 | Digitar letras e números na busca | Nada muda na tela do Five9 | | |
 
 ## C. Canais
 | # | Teste | Como fazer | Esperado | ✅/❌ | Observação |

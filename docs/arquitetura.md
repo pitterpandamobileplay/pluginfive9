@@ -46,6 +46,13 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 - O tempo exibido conta desde `presence.changeTimestamp`, o momento real da mudança.
 - Não usa as cores da tabela, porque em ligação o Correo de voz aparece como `not-ready`.
 
+### Listos y disponibles
+- **Disponível:** está Listo (`readyChannels` não vazio), **sem nenhuma interação** e **sem canal faltando**.
+- **Sem interação:** estado diferente de `ON_CALL` e `ACW`, e `interactions(v).total === 0`. A função soma `channelAvailability.*.current` com `currentChatsCount`, `currentEmailsCount`, `currentCasesCount` e `parkedCallsCount`. Atendendo chat ou e-mail o técnico continua `READY`, por isso o estado sozinho não basta.
+- **Não exige `state === READY`:** técnico só de Chat fica `NOT_READY` (estado de voz) mesmo em "Listo (Texto)".
+- **Livre desde** (`mem.freeSince`): o maior entre `readyStateSince`, `presence.changeTimestamp` e a última leitura em que o técnico estava ocupado (`mem.lastBusyAt`). O último cobre o fim de um chat, que não muda `readyStateSince`.
+- Não gera aviso nem som: é só informação. O total aparece na pílula verde e no rodapé, que também conta quantos estão atendendo.
+
 ### Pausas
 - **Pausa:** `readyChannels` vazio e o técnico logado. O motivo vem de `notReadyReasonCode`, com o nome dado por `reason_codes`.
 - **Início da pausa:** `reasonCodeSince`. Se o Five9 reiniciar esse valor **sem trocar de motivo**, o Vigía mantém o início original em `mem.pauseOrigin`. Assim o tempo é o total, e escolher a mesma pausa de novo não zera o relógio.
@@ -70,8 +77,10 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 ## Interface
 - O painel fica num **Shadow DOM** (`#vigia-five9-host`), para que o CSS do Five9 e o da extensão não se misturem.
 - **Todos os textos da interface estão em espanhol.** Os comentários do código seguem em português.
-- Seções: canais, pausas, pausas encerradas hoje e habilidades. Cada uma mostra o total ao lado do título e pode ser recolhida.
+- Seções: canais, disponíveis, pausas, pausas encerradas hoje e habilidades. Cada uma mostra o total ao lado do título e pode ser recolhida.
 - Clicar num técnico o marca como "visto". A marcação vale só na memória da aba.
+- Passar o mouse sobre o nome de um técnico mostra as habilidades dele (`skillsTip()`): ativas e inativas, com a prioridade.
+- O cabeçalho encolhe o título antes dos botões. "fase 1: solo avisa" fica na dica do título.
 - Botões do cabeçalho, com classes fixas para testes automatizados:
 
   | Botão | Classe | Função |
@@ -80,6 +89,16 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
   | 🔔 / 🔕 | `b-sound` | liga ou desliga o som (`ui.mute`) |
   | — / ▢ | `b-min` | minimiza ou restaura (`ui.min`); clicar no título faz o mesmo |
   | ⧉ / ↩ | `b-float` | abre ou fecha a janela própria |
+
+### Busca
+- A caixa (`.search`) é fixa no topo do corpo do painel e é criada uma vez só. Assim não perde o foco nem o texto nas leituras de 3 s.
+- Procura em todos os técnicos de `Agents()`, inclusive os desconectados. Compara sem maiúsculas nem acentos (`norm()`):
+  - com o nome (`userName`, `fullName`, `firstName` + `lastName`): mostra **todas** as habilidades;
+  - com o nome das habilidades: mostra só as que bateram, destacadas, mais um botão "+N habilidades más" (`mem.expanded`).
+- O estado de cada resultado vem de `describeAgent()`: disponível, atendendo (com o que está atendendo), em ligação, ACW, sem canal, em pausa ou desconectado, com o tempo.
+- Mostra no máximo 25 resultados. A busca responde na hora com a última leitura (`mem.lastSnap`) e é refeita a cada leitura.
+- As teclas digitadas não passam para a página do Five9 (`stopPropagation`), para não acionar atalhos dela. **Esc** apaga.
+- O texto da busca não é guardado: some ao recarregar.
 
 ### Filtros
 - As seções com `filter` em `SECTIONS` têm uma barra fixa (`.filters`) entre o título e a lista:

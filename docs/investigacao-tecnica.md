@@ -45,10 +45,15 @@ Um item por técnico do domínio, inclusive os deslogados. Campos usados:
 | `reasonCodeSince` | epoch ms | início do motivo atual. **O Five9 pode reiniciar esse valor** sem trocar de motivo, por exemplo numa ligação durante a pausa |
 | `stateSince`, `notReadyStateSince`, `loggedOutStateSince` | epoch ms | início de cada estado |
 | `channelAvailability.{Voice,Voicemail,Chat,Email}.status` | `available`, `full`, `not-ready`, `not-enabled` | cor dos botões de carga na tabela |
+| `channelAvailability.{Voice,Voicemail,Chat,Email,Total}.current` / `.max` | `1` / `2` | **interações em andamento** em cada canal e no total, e a capacidade |
+| `currentChatsCount`, `currentEmailsCount`, `currentCasesCount`, `parkedCallsCount` | `0`, `1`… | contadores de chats, e-mails, casos e ligações estacionadas em andamento |
+| `readyStateSince`, `onCallStateSince`, `afterCallWorkStateSince` | epoch ms | início de Listo, da ligação e do ACW |
 
 Pontos importantes:
 - **O estado (`state`) e a presença são coisas diferentes.** Um técnico só de Chat aparece com `state = NOT_READY` (voz) e `readyChannels = ["CHAT"]`, e a tabela mostra "Listo (Texto)". O que define Listo ou No listo é `readyChannels`.
 - **Em ligação ou em ACW, o Correo de voz aparece `not-ready` em `channelAvailability`**, mesmo estando em `readyChannels`. Por isso as regras usam `readyChannels`, e não as cores da tabela.
+- **Atendendo chat ou e-mail, o técnico continua `READY`.** Só a ligação muda o estado (`ON_CALL`, depois `ACW`). Para saber se um técnico em Listo está livre, é preciso olhar `channelAvailability.*.current` e os contadores `current*Count`. Medido em 2026-12-18: dos técnicos em `READY`, cerca de 1 em cada 5 estava com um chat aberto.
+- `readyStateSince` não muda quando um chat termina sem o técnico sair de Listo. Para medir há quanto tempo ele está livre, o Vigía guarda a última leitura em que o viu ocupado.
 
 ### 2.2 `Agents()`: cadastro dos técnicos
 | Campo | Exemplo | Uso |
@@ -56,7 +61,9 @@ Pontos importantes:
 | `userName` | `tecnico.exemplo@empresa` | nome exibido (parte antes do `@`) |
 | `availableChannels` | `["CHAT","CALL","EMAIL","VOICE_MAIL"]` | **canais que o técnico tem cadastrados** |
 | `enabledChannels` | `{"CHAT":{"capacity":2}, …}` | capacidade por canal |
-| `skills` | `[{"id":"…","name":"COLA_…","level":1,"active":true}]` | habilidades (filas), prioridade e se estão ativas |
+| `skills` | `[{"id":"…","name":"COLA_…","level":1,"active":true}]` | habilidades (filas), prioridade (`level`, 1 = mais alta) e se estão ativas |
+| `fullName`, `firstName`, `lastName` | — | nome completo, usado também pela busca |
+| `agentGroups` | — | grupos do técnico (ainda não usado) |
 
 Alguns técnicos têm só um canal cadastrado (por exemplo, só `CHAT`). Para eles, "Listo (Texto)" é o normal, não uma desconexão.
 

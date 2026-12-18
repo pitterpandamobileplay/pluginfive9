@@ -11,7 +11,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.0';
+  var VERSION = '0.6.0';
   if (window.__vigiaFive9) {
     if (window.__vigiaFive9.version === VERSION) return;
     if (typeof window.__vigiaFive9.stop === 'function') window.__vigiaFive9.stop();
@@ -79,6 +79,11 @@
     channelAlerted: {},     // agentId -> key já avisada
     skillKey: {},           // agentId -> ids inativos ordenados
     pauseOrigin: {},        // agentId -> { rid, start } início real da pausa atual
+    freeSince: {},          // agentId -> desde quando está em Listo, livre e com todos os canais
+    lastBusyAt: {},         // agentId -> última leitura em que estava atendendo algo
+    query: '',              // texto da busca (só nesta aba, não é guardado)
+    expanded: {},           // agentId -> resultado da busca com todas as habilidades abertas
+    lastSnap: null,         // última leitura, para a busca responder sem esperar o próximo ciclo
     prev: {},               // agentId -> situação na leitura anterior
     seen: {},               // chave de linha -> marcado como visto pelo coordenador
     history: [],            // pausas encerradas hoje
@@ -158,20 +163,47 @@
     return orig && orig !== reasonName(id) ? ' · en Five9: "' + orig + '"' : '';
   }
 
+  function agentName(a, id) { return String((a && (a.userName || a.fullName)) || id).split('@')[0]; }
+
+  // Interações em andamento. Atendendo chat ou e-mail o técnico continua READY para o Five9,
+  // por isso "livre" depende destes contadores e não só do estado.
+  function interactions(v) {
+    var ca = v.channelAvailability || {};
+    var cur = function (k) { return (ca[k] && ca[k].current) || 0; };
+    var n = {
+      calls: cur('Voice'), voicemails: cur('Voicemail'),
+      chats: Math.max(v.currentChatsCount || 0, cur('Chat')),
+      emails: Math.max(v.currentEmailsCount || 0, cur('Email')),
+      cases: v.currentCasesCount || 0, parked: v.parkedCallsCount || 0
+    };
+    n.total = Math.max(cur('Total'), n.calls + n.voicemails + n.chats + n.emails) + n.cases + n.parked;
+    return n;
+  }
+
+  function interactionsText(n) {
+    var parts = [];
+    function add(k, one, many) { if (n[k]) parts.push(n[k] + ' ' + (n[k] === 1 ? one : many)); }
+    add('calls', 'llamada', 'llamadas'); add('chats', 'chat', 'chats'); add('emails', 'correo', 'correos');
+    add('voicemails', 'buzón de voz', 'buzones de voz'); add('cases', 'caso', 'casos'); add('parked', 'llamada aparcada', 'llamadas aparcadas');
+    return parts.join(', ') || 'una interacción';
+  }
+
   function readSnapshot(f) {
     var cfgById = {};
     f.S.Agents().toJSON().forEach(function (a) { cfgById[String(a.id)] = a; });
     var values = f.agentState.get('values') || [];
     var now = Date.now();
-    var snap = { channels: [], pauses: [], skills: [], status: {}, loggedIn: 0, at: now };
+    var snap = { channels: [], pauses: [], skills: [], free: [], busy: 0, status: {}, vals: {}, cfg: cfgById, loggedIn: 0, at: now };
 
     values.forEach(function (v) {
       var id = String(v.id);
       var a = cfgById[id] || {};
-      var name = String(a.userName || a.fullName || id).split('@')[0];
+      var name = agentName(a, id);
+      snap.vals[id] = v;
 
       if (!v.state || OFFLINE_STATES.indexOf(v.state) >= 0) {
         delete mem.channelFirstSeen[id]; delete mem.channelAlerted[id]; delete mem.skillKey[id]; delete mem.pauseOrigin[id];
+        delete mem.freeSince[id]; delete mem.lastBusyAt[id];
         snap.status[id] = { kind: 'off', name: name, at: v.loggedOutStateSince || v.stateSince || now };
         return;
       }
@@ -179,12 +211,29 @@
       var pres = v.presence || {};
       var cur = pres.currentState || {};
       var ready = (cur.readyChannels || []).map(String);
+      var inter = interactions(v);
+      var busy = v.state === 'ON_CALL' || v.state === 'ACW' || inter.total > 0;
+      if (busy) { snap.busy++; mem.lastBusyAt[id] = now; }
 
       if (ready.length) {
         delete mem.pauseOrigin[id];
         snap.status[id] = { kind: 'ready', name: name, at: pres.changeTimestamp || now };
         var available = (a.availableChannels || []).filter(function (ch) { return CFG.monitoredChannels.indexOf(ch) >= 0; });
         var missing = available.filter(function (ch) { return ready.indexOf(ch) < 0; });
+        snap.status[id].missing = missing;
+        snap.status[id].busy = busy;
+        // Listo, sem nenhuma interação e com todos os canais: está livre desde a última dessas mudanças.
+        // Não exige state READY: técnico só de Chat fica NOT_READY (estado de voz) mesmo em "Listo (Texto)".
+        if (!busy && !missing.length) {
+          var fs = mem.freeSince[id];
+          if (!fs) {
+            fs = Math.max(v.readyStateSince || 0, pres.changeTimestamp || 0, mem.lastBusyAt[id] || 0) || now;
+            fs = mem.freeSince[id] = Math.min(fs, now);
+          }
+          snap.free.push({ id: id, name: name, since: fs, channels: available.length ? available : ready });
+        } else {
+          delete mem.freeSince[id];
+        }
         if (missing.length) {
           var key = missing.slice().sort().join(',');
           var first = mem.channelFirstSeen[id];
@@ -199,7 +248,7 @@
           delete mem.channelFirstSeen[id]; delete mem.channelAlerted[id];
         }
       } else {
-        delete mem.channelFirstSeen[id]; delete mem.channelAlerted[id];
+        delete mem.channelFirstSeen[id]; delete mem.channelAlerted[id]; delete mem.freeSince[id];
         var rid = String(cur.notReadyReasonCode != null ? cur.notReadyReasonCode : (v.reasonCodeId || 0));
         var since = v.reasonCodeSince || v.notReadyStateSince || v.stateSince || now;
         // Mesmo motivo com o contador reiniciado pelo Five9 (ex.: ligação durante a pausa ou mesma pausa
@@ -406,20 +455,20 @@
     '.panel{position:fixed;right:16px;bottom:24px;width:380px;max-height:60vh;display:flex;flex-direction:column;background:#16202b;color:#e6edf3;border:1px solid #2f3d4c;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:12px;z-index:2147483646}',
     '.panel.min{width:auto;max-height:none}',
     '.panel.float{position:relative;right:auto;bottom:auto;width:100%;height:100vh;max-height:none;border:0;border-radius:0;box-shadow:none}',
-    '.head{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#1f2b38;border-radius:8px 8px 0 0;cursor:pointer;user-select:none}',
+    '.head{display:flex;align-items:center;gap:6px;padding:8px 10px;background:#1f2b38;border-radius:8px 8px 0 0;cursor:pointer;user-select:none}',
     '.panel.min .head{border-radius:8px}',
     '.panel.float .head{border-radius:0}',
-    '.title{font-weight:600;flex:1;white-space:nowrap}',
+    '.title{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.sub{font-weight:400;color:#8fa3b8;margin-left:6px}',
     '.panel.min .sub{display:none}',
     '.ticker{display:none;min-width:0;max-width:230px;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ffd866;font-weight:600}',
     '.panel.min .ticker.show{display:inline-block;animation:flash 1s ease-in-out 4}',
     '.panel.min.ticking .title{display:none}',
     '@keyframes flash{50%{opacity:.25}}',
-    '.pill{min-width:22px;padding:1px 7px;border-radius:10px;text-align:center;font-weight:600}',
-    '.p-canal{background:#e5534b;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidad{background:#6e7bf2;color:#fff}.p-historial{background:#3d4b5c;color:#e6edf3}',
+    '.pill{flex-shrink:0;min-width:22px;padding:1px 7px;border-radius:10px;text-align:center;font-weight:600}',
+    '.p-canal{background:#e5534b;color:#fff}.p-libre{background:#2ea043;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidad{background:#6e7bf2;color:#fff}.p-historial{background:#3d4b5c;color:#e6edf3}',
     '.zero{background:#2f3d4c;color:#8fa3b8}',
-    '.hbtn{cursor:pointer;padding:2px 4px;font-size:14px;line-height:1;color:#c9d6e3;opacity:.85;border-radius:4px}',
+    '.hbtn{flex-shrink:0;cursor:pointer;padding:2px 3px;font-size:14px;line-height:1;color:#c9d6e3;opacity:.85;border-radius:4px}',
     '.hbtn:hover{opacity:1;background:#2f3d4c}',
     '.hbtn.pulse{background:#1f6feb;color:#fff;opacity:1;animation:pulse 1.4s ease-in-out infinite}',
     '@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(31,111,235,.7)}50%{box-shadow:0 0 0 5px rgba(31,111,235,0)}}',
@@ -434,11 +483,32 @@
     '.row{display:flex;gap:8px;align-items:baseline;padding:4px 10px 4px 24px;cursor:pointer;border-left:3px solid transparent}',
     '.row:hover{background:#1f2b38}',
     '.row.seen{opacity:.45}',
-    '.row .emo{display:inline-block;width:18px;text-align:center;font-size:13px}',
-    '.row .n{font-weight:600;white-space:nowrap}',
-    '.row .d{flex:1;color:#c9d6e3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-    '.row .t{color:#8fa3b8;font-variant-numeric:tabular-nums;white-space:nowrap}',
-    '.r-canal{border-left-color:#e5534b}.r-pausa{border-left-color:#d29922}.r-habilidad{border-left-color:#6e7bf2}.r-historial{border-left-color:#8fa3b8}',
+    '.row .emo,.res .emo{display:inline-block;width:18px;text-align:center;font-size:13px}',
+    '.row .n,.res .n{font-weight:600;white-space:nowrap}',
+    '.row .d,.res .d{flex:1;color:#c9d6e3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.row .t,.res .t{color:#8fa3b8;font-variant-numeric:tabular-nums;white-space:nowrap}',
+    '.r-canal{border-left-color:#e5534b}.r-libre{border-left-color:#2ea043}.r-pausa{border-left-color:#d29922}.r-habilidad{border-left-color:#6e7bf2}.r-historial{border-left-color:#8fa3b8}',
+    '.search{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;padding:6px 10px;background:#16202b;border-bottom:1px solid #2f3d4c}',
+    '.search input{flex:1;min-width:0;background:#1f2b38;color:#e6edf3;border:1px solid #2f3d4c;border-radius:4px;padding:5px 8px;font-size:12px;outline:none}',
+    '.search input:focus{border-color:#1f6feb}',
+    '.search input::placeholder{color:#6b7d90}',
+    '.sx{display:none;cursor:pointer;color:#8fa3b8;padding:0 2px}',
+    '.sx:hover{color:#e6edf3}',
+    '.search.has .sx{display:inline}',
+    '.results{padding:2px 0 6px;border-bottom:1px solid #2f3d4c;margin-bottom:4px}',
+    '.res-h{padding:4px 10px;color:#8fa3b8;font-size:11px}',
+    '.res{padding:5px 10px 6px 14px;border-left:3px solid #1f6feb}',
+    '.res + .res{border-top:1px solid #1f2b38}',
+    '.res .top{display:flex;gap:8px;align-items:baseline}',
+    '.res .fn{color:#8fa3b8;font-size:11px;margin-left:26px}',
+    '.skills{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0 0 26px}',
+    '.sk{padding:1px 6px;border-radius:8px;background:#22304a;border:1px solid #2f3d4c;font-size:10.5px;color:#c9d6e3;white-space:nowrap}',
+    '.sk .lv{margin-left:4px;color:#8fa3b8}',
+    '.sk.off{opacity:.55;text-decoration:line-through}',
+    '.sk.hit{border-color:#ffd866;color:#ffd866}',
+    '.sk.more{cursor:pointer;background:transparent;border-style:dashed;color:#8fa3b8}',
+    '.sk.more:hover{color:#e6edf3}',
+    '.sk.none{background:transparent;border-color:transparent;color:#6b7d90}',
     '.a-bounce{animation:a-bounce 1.1s ease-in-out infinite}',
     '.a-wiggle{animation:a-wiggle 1.6s ease-in-out infinite}',
     '.a-pulse{animation:a-pulse 1.8s ease-in-out infinite}',
@@ -486,6 +556,7 @@
   // filter: 'chips' = um botão por grupo (poucos grupos); 'select' = lista suspensa (muitos grupos, nomes longos)
   var SECTIONS = [
     { kind: 'canal', title: 'En Listo con canal desconectado', pill: true },
+    { kind: 'libre', title: 'Listos y disponibles', pill: true },
     { kind: 'pausa', title: 'En pausa', pill: true, filter: 'chips' },
     { kind: 'historial', title: 'Pausas finalizadas hoy', pill: false },
     { kind: 'habilidad', title: 'Con habilidades inactivas', pill: true, filter: 'select' }
@@ -514,7 +585,7 @@
     els.panel = el('div', 'panel' + (mem.ui.min ? ' min' : '') + (mem.ui.noAnim ? ' still' : ''));
     var head = els.head = el('div', 'head');
     els.title = el('span', 'title', 'Vigía Five9');
-    els.title.appendChild(el('span', 'sub', 'fase 1 · solo avisa'));
+    els.title.title = 'Vigía Five9 \u00b7 fase 1: solo avisa, no modifica nada en Five9';
     head.appendChild(els.title);
     els.ticker = el('span', 'ticker');
     head.appendChild(els.ticker);
@@ -543,6 +614,7 @@
     reopen.addEventListener('click', function (ev) { ev.stopPropagation(); openFloat(); });
     els.banner.appendChild(reopen);
     els.body.appendChild(els.banner);
+    buildSearch();
     els.status = el('div', 'status', 'Esperando los datos de Five9…');
     els.body.appendChild(els.status);
     els.lists = {};
@@ -578,6 +650,130 @@
     els.toasts = el('div', 'toasts');
     shadow.appendChild(els.toasts);
     updateButtons();
+  }
+
+  // ---------- busca de técnico (por nome ou por habilidade) ----------
+  // A caixa é fixa (não é refeita a cada leitura), para não perder o foco nem o texto digitado.
+  function buildSearch() {
+    var bar = els.search = el('div', 'search');
+    var input = els.searchInput = el('input');
+    input.type = 'text';
+    input.placeholder = '🔎 Buscar técnico o habilidad…';
+    input.title = 'Escribe parte del nombre del técnico o de una habilidad (cola). Esc borra la búsqueda.';
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('spellcheck', 'false');
+    // as teclas não podem chegar aos atalhos de teclado da página do Five9
+    ['keydown', 'keyup', 'keypress'].forEach(function (t) { input.addEventListener(t, function (ev) { ev.stopPropagation(); }); });
+    input.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') setQuery(''); });
+    input.addEventListener('input', function () { setQuery(input.value, true); });
+    var clear = el('span', 'sx', '✕');
+    clear.title = 'Borrar la búsqueda';
+    clear.addEventListener('click', function () { setQuery(''); input.focus(); });
+    bar.appendChild(input);
+    bar.appendChild(clear);
+    els.body.appendChild(bar);
+    els.results = el('div', 'results');
+    els.results.style.display = 'none';
+    els.body.appendChild(els.results);
+  }
+
+  function setQuery(q, fromInput) {
+    mem.query = q || '';
+    if (!fromInput) els.searchInput.value = mem.query;
+    els.search.classList.toggle('has', !!mem.query);
+    mem.expanded = {};
+    renderSearch(mem.lastSnap);
+    if (mem.query) els.body.scrollTop = 0;
+  }
+
+  function norm(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+
+  function sortSkills(list) {
+    return list.slice().sort(function (x, y) {
+      return (y.active !== false) - (x.active !== false) || (x.level || 99) - (y.level || 99) || String(x.name || x.id).localeCompare(String(y.name || y.id), 'es');
+    });
+  }
+
+  // Texto da dica com as habilidades de um técnico (nome em qualquer seção)
+  function skillsTip(a) {
+    var sk = ((a && a.skills) || []).filter(Boolean);
+    if (!sk.length) return 'Sin habilidades asignadas';
+    var on = sk.filter(function (s) { return s.active !== false; }), off = sk.filter(function (s) { return s.active === false; });
+    var fmt = function (s) { return (s.name || s.id) + (s.level ? ' (prioridad ' + s.level + ')' : ''); };
+    return 'Habilidades activas (' + on.length + '):\n' + (on.length ? sortSkills(on).map(fmt).join('\n') : '—') +
+      (off.length ? '\n\nInactivas (' + off.length + '):\n' + sortSkills(off).map(fmt).join('\n') : '');
+  }
+
+  // Estado de um técnico, em uma linha, para os resultados da busca
+  function describeAgent(id, snap) {
+    var v = snap.vals[id], st = snap.status[id];
+    if (!v || !st || st.kind === 'off') return { emoji: '⚫', text: 'Desconectado', since: st && st.at, order: 3 };
+    if (st.kind === 'pause') {
+      var r = reasonName(st.rid), ps = pauseStyle(r);
+      return { emoji: ps.emoji, anim: ps.anim, text: 'En pausa: ' + r, since: st.since, order: 2 };
+    }
+    if (v.state === 'ON_CALL') return { emoji: '📞', text: 'En llamada', since: v.onCallStateSince || v.stateSince, order: 1 };
+    if (v.state === 'ACW') return { emoji: '📝', text: 'Trabajo posterior a la llamada', since: v.afterCallWorkStateSince || v.stateSince, order: 1 };
+    var n = interactions(v);
+    if (n.total) return { emoji: '💬', text: 'Listo · atendiendo ' + interactionsText(n), since: v.stateSince, order: 1 };
+    if (st.missing && st.missing.length) return { emoji: '🔌', text: 'Listo sin ' + st.missing.map(label).join(', '), since: (mem.channelFirstSeen[id] || {}).at, order: 0 };
+    return { emoji: '🟢', text: 'Listo · disponible', since: mem.freeSince[id], order: 0 };
+  }
+
+  function renderSearch(snap) {
+    var box = els.results;
+    if (!box) return;
+    var q = norm(mem.query.trim());
+    box.textContent = '';
+    box.style.display = q ? '' : 'none';
+    if (!q) return;
+    if (!snap) { box.appendChild(el('div', 'res-h', 'Esperando los datos de Five9…')); return; }
+    var now = Date.now();
+    var found = [];
+    Object.keys(snap.cfg).forEach(function (id) {
+      var a = snap.cfg[id];
+      var name = agentName(a, id);
+      var byName = norm([name, a.fullName, (a.firstName || '') + ' ' + (a.lastName || '')].join(' ')).indexOf(q) >= 0;
+      var skills = (a.skills || []).filter(Boolean);
+      var hits = skills.filter(function (s) { return norm(s.name || s.id).indexOf(q) >= 0; });
+      if (byName || hits.length) found.push({ id: id, a: a, name: name, byName: byName, hits: hits, skills: skills, st: describeAgent(id, snap) });
+    });
+    found.sort(function (x, y) { return (y.byName - x.byName) || (x.st.order - y.st.order) || x.name.localeCompare(y.name, 'es'); });
+    var max = 25;
+    var bySkill = found.filter(function (f) { return !f.byName; }).length;
+    box.appendChild(el('div', 'res-h', !found.length ? 'Ningún técnico o habilidad coincide con «' + mem.query.trim() + '»'
+      : found.length + (found.length === 1 ? ' técnico' : ' técnicos') + (bySkill ? ' (' + bySkill + ' por habilidad)' : '') + (found.length > max ? ' · se muestran ' + max + ': afina la búsqueda' : '')));
+    found.slice(0, max).forEach(function (f) {
+      var r = el('div', 'res');
+      var top = el('div', 'top');
+      top.appendChild(el('span', 'emo' + (f.st.anim ? ' a-' + f.st.anim : ''), f.st.emoji));
+      var nm = el('span', 'n', f.name);
+      nm.title = skillsTip(f.a);
+      top.appendChild(nm);
+      top.appendChild(el('span', 'd', f.st.text));
+      if (f.st.since && f.st.since <= now) top.appendChild(el('span', 't', fmtElapsed(now - f.st.since)));
+      r.appendChild(top);
+      if (f.a.fullName && norm(f.a.fullName) !== norm(f.name)) r.appendChild(el('div', 'fn', f.a.fullName));
+      var box2 = el('div', 'skills');
+      var showAll = f.byName || mem.expanded[f.id];
+      var list = sortSkills(showAll ? f.skills : f.hits);
+      if (!f.skills.length) box2.appendChild(el('span', 'sk none', 'Sin habilidades asignadas'));
+      list.forEach(function (s) {
+        var hit = f.hits.indexOf(s) >= 0;
+        var c = el('span', 'sk' + (s.active === false ? ' off' : '') + (hit ? ' hit' : ''), String(s.name || s.id));
+        if (s.level) c.appendChild(el('span', 'lv', 'P' + s.level));
+        c.title = (s.active === false ? 'Inactiva' : 'Activa') + (s.level ? ' · prioridad ' + s.level : '');
+        box2.appendChild(c);
+      });
+      if (!showAll && f.skills.length > list.length) {
+        var more = el('span', 'sk more', '+' + (f.skills.length - list.length) + ' habilidades más');
+        more.title = 'Ver todas las habilidades de ' + f.name;
+        more.addEventListener('click', function () { mem.expanded[f.id] = true; renderSearch(mem.lastSnap); });
+        box2.appendChild(more);
+      }
+      r.appendChild(box2);
+      box.appendChild(r);
+    });
   }
 
   function supportsPip() {
@@ -703,12 +899,19 @@
     var now = Date.now();
     var rows = {
       canal: snap.channels.map(function (c) {
-        return { key: 'c|' + c.id + '|' + c.key, emoji: '🔌', name: c.name, detail: 'sin ' + c.missing.map(label).join(', ') + (c.onCall ? ' (en llamada)' : ''), time: fmtElapsed(now - c.since) };
+        return { id: c.id, key: 'c|' + c.id + '|' + c.key, emoji: '🔌', name: c.name, detail: 'sin ' + c.missing.map(label).join(', ') + (c.onCall ? ' (en llamada)' : ''), time: fmtElapsed(now - c.since) };
+      }),
+      // livres há mais tempo primeiro
+      libre: snap.free.slice().sort(function (a, b) { return a.since - b.since; }).map(function (x) {
+        return {
+          id: x.id, key: 'l|' + x.id + '|' + x.since, emoji: '🟢', name: x.name, detail: 'libre desde las ' + fmtClock(x.since), time: fmtElapsed(now - x.since),
+          tip: 'En Listo, sin ninguna interacción y con todos sus canales: ' + x.channels.map(label).join(', ')
+        };
       }),
       pausa: snap.pauses.slice().sort(function (a, b) { return a.since - b.since; }).map(function (p) {
         var reason = reasonName(p.rid), st = pauseStyle(reason);
         return {
-          key: 'p|' + p.id + '|' + p.key, emoji: st.emoji, anim: st.anim, name: p.name, detail: reason, time: fmtElapsed(now - p.since),
+          id: p.id, key: 'p|' + p.id + '|' + p.key, emoji: st.emoji, anim: st.anim, name: p.name, detail: reason, time: fmtElapsed(now - p.since),
           groups: [reason], groupEmoji: st.emoji,
           tip: 'En pausa desde las ' + fmtClock(p.since) + (p.restartedAt ? ' (Five9 reinició el contador a las ' + fmtClock(p.restartedAt) + ')' : '') + reasonOrigNote(p.rid)
         };
@@ -716,7 +919,7 @@
       historial: mem.history.slice(-CFG.historyShow).reverse().map(function (h) {
         var reason = reasonName(h.rid);
         return {
-          key: 'h|' + h.id + '|' + h.start, emoji: pauseStyle(reason).emoji, name: h.name,
+          id: h.id, key: 'h|' + h.id + '|' + h.start, emoji: pauseStyle(reason).emoji, name: h.name,
           detail: reason + ' → ' + nextLabel(h),
           time: fmtElapsed(h.end - h.start),
           tip: reason + ' de ' + fmtClock(h.start) + ' a ' + fmtClock(h.end) + ' (' + fmtElapsed(h.end - h.start) + ')' + reasonOrigNote(h.rid)
@@ -724,7 +927,7 @@
       }),
       habilidad: snap.skills.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (s) {
         var names = s.skills.map(String).filter(function (n, i, a) { return a.indexOf(n) === i; });
-        return { key: 's|' + s.id + '|' + s.key, emoji: '🧩', name: s.name, detail: s.skills.length + ' inactiva(s): ' + s.skills.join(', '), tip: s.skills.join('\n'), groups: names };
+        return { id: s.id, key: 's|' + s.id + '|' + s.key, emoji: '🧩', name: s.name, detail: s.skills.length + ' inactiva(s): ' + s.skills.join(', '), tip: s.skills.join('\n'), groups: names };
       })
     };
     SECTIONS.forEach(function (s) {
@@ -746,7 +949,9 @@
       items.forEach(function (it) {
         var r = el('div', 'row r-' + s.kind + (mem.seen[it.key] ? ' seen' : ''));
         if (it.emoji) r.appendChild(el('span', 'emo' + (it.anim ? ' a-' + it.anim : ''), it.emoji));
-        r.appendChild(el('span', 'n', it.name));
+        var nm = el('span', 'n', it.name);
+        if (it.id) nm.title = skillsTip(snap.cfg[it.id]);    // passar o mouse no nome mostra as habilidades
+        r.appendChild(nm);
         var d = el('span', 'd', it.detail); if (it.tip) d.title = it.tip; r.appendChild(d);
         if (it.time) r.appendChild(el('span', 't', it.time));
         r.addEventListener('click', function () {
@@ -756,7 +961,10 @@
         list.appendChild(r);
       });
     });
-    els.foot.textContent = snap.loggedIn + ' técnicos conectados · actualizado ' + new Date(snap.at).toLocaleTimeString('es-ES') + ' · haz clic en un técnico para marcarlo como visto';
+    els.foot.textContent = snap.loggedIn + ' técnicos conectados: ' + snap.free.length + ' disponibles, ' + snap.busy + ' atendiendo, ' +
+      snap.pauses.length + ' en pausa · actualizado ' + new Date(snap.at).toLocaleTimeString('es-ES') +
+      ' · haz clic en un técnico para marcarlo como visto; pasa el ratón por su nombre para ver sus habilidades';
+    renderSearch(snap);
   }
 
   function toast(kind, text) {
@@ -881,7 +1089,7 @@
     }
     loadReasonNames(f.C);
     ensureHistory(f.C);
-    var snap = readSnapshot(f);
+    var snap = mem.lastSnap = readSnapshot(f);
     raiseEvents(snap);
     render(snap);
   }

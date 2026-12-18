@@ -10,9 +10,12 @@ Extensão de navegador para a tela de supervisão do Five9 (Supervisor de Escrit
 | Seção (como aparece no painel) | Conteúdo |
 |---|---|
 | **En Listo con canal desconectado** | Técnico em Listo com algum canal do seu cadastro desligado (Voz, Correo de voz, Chat ou Correo electrónico) há mais de 15 segundos. Mostra há quanto tempo o canal está desligado. Canais que o técnico não tem cadastrados são ignorados. |
+| **Listos y disponibles** | Técnicos em Listo, **sem nenhuma interação em andamento** (ligação, ACW, chat, e-mail, caso ou correio de voz) e **com todos os canais** do seu cadastro. Mostra desde quando estão livres e há quanto tempo, com quem está livre há mais tempo no topo. O total fica na pílula verde do cabeçalho. |
 | **En pausa** | Técnicos em No listo, com o motivo, um emoji animado do tipo de pausa e o tempo na pausa. Se o Five9 reiniciar o contador sem o técnico trocar de motivo (por exemplo, numa ligação durante a pausa), o Vigía continua contando desde o início. |
 | **Pausas finalizadas hoy** | Cada pausa que terminou, com a duração e o que veio depois (outra pausa, Listo ou Desconectado). Passe o mouse para ver o horário de início e de fim. |
 | **Con habilidades inactivas** | Técnicos logados com habilidades desativadas. O Vigía só avisa; não reativa nada. |
+
+**Por que "disponível" não é o mesmo que "Listo".** Atendendo um chat ou um e-mail, o técnico continua em Listo para o Five9. Por isso o Vigía olha também quantas interações cada técnico tem abertas: só conta como disponível quem não tem nenhuma. O rodapé resume: "50 técnicos conectados: 23 disponibles, 7 atendiendo, 20 en pausa".
 
 **Nomes das pausas.** Alguns motivos estão cadastrados em inglês no Five9 (Meal, Break, Not Ready, Training, End Shift…). O painel os mostra em espanhol: Comida, Descanso, No listo, Formación, Fin de turno… Passe o mouse sobre a pausa para ver o nome original do Five9 (`en Five9: "Meal"`).
 
@@ -44,6 +47,12 @@ Cada tipo de pausa tem o seu emoji, que fica se mexendo na linha do técnico. Qu
 A volta para Listo ganha 🎉 **"¡De vuelta!"**, sem som. Canal desconectado mostra 🔌.
 
 ## Como usar
+- **🔎 Buscar técnico o habilidad:** a caixa fica fixa no topo do painel. Não diferencia maiúsculas nem acentos.
+  - **Por nome** (usuário ou nome completo): mostra o técnico, o estado atual com o tempo e **todas as habilidades dele**. As inativas aparecem riscadas; P1, P2… é a prioridade.
+  - **Por habilidade** (parte do nome da fila, por exemplo "castellano"): mostra os técnicos que têm essa habilidade, com ela destacada em amarelo e riscada onde está inativa. Clique em **"+N habilidades más"** para ver as outras habilidades do técnico.
+  - Mostra até 25 técnicos; se houver mais, escreva mais letras. **Esc** ou **✕** apaga a busca.
+  - O estado vem com um emoji: 🟢 disponível, 💬 atendendo chat ou e-mail, 📞 em ligação, 📝 trabalho posterior à ligação (ACW), 🔌 sem algum canal, o emoji da pausa, ou ⚫ desconectado.
+- **Habilidades de qualquer técnico:** passe o mouse sobre o **nome** em qualquer seção. Aparecem as habilidades ativas e inativas, com a prioridade.
 - **— / ▢ (minimizar / restaurar):** deixa só a barra do título, com os totais. Clicar no título faz o mesmo.
   - Na **janela própria**, a janela também encolhe até ficar só a barra. Ao restaurar, volta ao tamanho de antes.
   - Minimizado, não aparece a animação grande: o técnico e o emoji **piscam na barra**, no lugar do título, por alguns segundos.
@@ -88,6 +97,7 @@ Se a política da empresa bloquear o modo de desenvolvedor, a TI pode distribuir
 ## Limitações
 - Funciona só com a tela de supervisão aberta. Pode estar em segundo plano.
 - A janela sobre todas as janelas existe só no Edge, Chrome, Opera e Brave. Para ter isso em qualquer navegador seria preciso um pequeno programa para Windows.
+- **Tempo livre logo depois de abrir o painel:** se um técnico terminou um chat antes de o painel abrir, o tempo livre dele pode aparecer maior na primeira vez, porque o Five9 não registra o fim do chat. Daí em diante o Vigía acompanha e o tempo é exato.
 - Os emojis dependem das fontes do sistema. No Windows 10 e 11 aparecem coloridos; em sistemas antigos podem aparecer em preto e branco.
 - Se o Windows estiver com "Mostrar animações" desligado, os emojis das linhas ficam parados.
 - Depende da versão atual da tela do Five9 (v13.0.592). Uma atualização da Five9 pode exigir ajustes.

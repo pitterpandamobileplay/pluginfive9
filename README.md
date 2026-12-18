@@ -24,11 +24,13 @@ Uma extensão que roda dentro da tela de supervisão, **na sessão de cada coord
 ## Fase 1: o que o painel mostra
 A interface do painel é **toda em espanhol**, como o Five9. Entre parênteses, o nome de cada seção na tela.
 - 🔴 **Em Listo com canal desligado** ("En Listo con canal desconectado"): técnico em Listo com algum canal do seu cadastro desligado há mais de 15 s, com há quanto tempo está assim.
+- 🟢 **Disponíveis** ("Listos y disponibles"): técnicos em Listo, **sem nenhuma interação** (nem chat, e-mail ou ligação) e com todos os canais, com há quanto tempo estão livres. O total fica numa pílula verde no cabeçalho.
 - 🟡 **Em pausa** ("En pausa"): motivo e tempo na pausa, com um emoji animado por tipo de pausa (💩 WC, 🍔 Comida, ☕ Break, 📅 Cita…). Toca um **som** quando alguém entra em pausa ou troca de pausa.
 - ⚪ **Pausas encerradas hoje** ("Pausas finalizadas hoy"): histórico com a **duração de cada pausa** e o que veio depois (outra pausa, Listo ou Desconectado).
 - 🟣 **Com habilidades inativas** ("Con habilidades inactivas"): técnicos logados com filas desativadas.
 - **Animações:** ao entrar ou trocar de pausa, aparece uma animação grande com o técnico e uma frase. O WC tem 💩 pulando com "¡Al baño!" e som de "plop"; a volta para Listo tem 🎉 "¡De vuelta!". O botão ✨ desliga as animações.
 - **Minimizar (—):** fica só a barra com os totais; os avisos novos piscam nela.
+- **🔎 Busca:** por nome do técnico (mostra o estado e todas as habilidades, com prioridade e as inativas riscadas) ou por habilidade (mostra quem a tem). Passar o mouse sobre um nome também mostra as habilidades.
 - **Filtros:** "En pausa" filtra por tipo de pausa (botões com o total de cada uma) e "Con habilidades inactivas" filtra por habilidade (lista suspensa). Os avisos continuam valendo para todos os técnicos.
 - **Janela própria (⧉):** no Edge, Chrome, Opera e Brave, o painel pode ficar numa **janela flutuante sobre todas as janelas**. No Firefox, abre uma janela separada comum. Minimizada, a janela encolhe até a barra.
 
@@ -87,4 +89,4 @@ Veja [ferramentas/README.md](ferramentas/README.md) e [docs/arquitetura.md](docs
 O checklist da fase 1 está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só começa depois que a fase 1 for validada pelos coordenadores.
 
 ## Versão atual
-**0.5.0.** Veja o [CHANGELOG](CHANGELOG.md).
+**0.6.0.** Veja o [CHANGELOG](CHANGELOG.md).

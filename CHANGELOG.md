@@ -2,6 +2,23 @@
 
 Versões da extensão Vigía Five9 (`extensao/`).
 
+## [0.6.0] - 2026-12-18
+### Adicionado
+- Seção **"Listos y disponibles"**, com o total numa pílula verde no cabeçalho.
+  - Lista os técnicos em Listo, sem nenhuma interação em andamento e com todos os canais.
+  - Mostra desde quando cada um está livre e há quanto tempo, com quem está livre há mais tempo no topo.
+  - Atendendo chat ou e-mail o técnico continua `READY` para o Five9. Por isso o Vigía olha também os contadores de interações (`channelAvailability.*.current`, `currentChatsCount`…).
+  - Técnicos só de Chat (estado de voz `NOT_READY`) também contam.
+- **Busca de técnico ou habilidade** no topo do painel, sem diferenciar maiúsculas nem acentos.
+  - Por nome: mostra o estado atual com o tempo e todas as habilidades, com as inativas riscadas e a prioridade (P1, P2…).
+  - Por habilidade: mostra quem a tem, com ela destacada e riscada onde está inativa, e "+N habilidades más" para ver o resto.
+  - Esc ou ✕ apaga. As teclas não acionam atalhos da página do Five9.
+- **Habilidades na dica do nome:** passar o mouse sobre o nome de um técnico em qualquer seção mostra as habilidades ativas e inativas, com a prioridade.
+- Rodapé com o resumo: "N técnicos conectados: X disponibles, Y atendiendo, Z en pausa".
+
+### Alterado
+- Cabeçalho mais compacto, para os botões não saírem da janela com a pílula nova. "fase 1 · solo avisa" passou para a dica do título.
+
 ## [0.5.0] - 2026-12-18
 ### Adicionado
 - **Filtro por tipo de pausa** na seção "En pausa": uma fileira de botões com cada pausa e quantos técnicos estão nela (Todas · 20 | 🔍 Gestión de Evidencias · 6 | 🍔 Comida · 5…). Um clique mostra só aquela pausa; outro clique, ou "Todas", tira o filtro.
