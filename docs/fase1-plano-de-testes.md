@@ -1,6 +1,6 @@
 # Vigía Five9, fase 1: plano de testes
 
-Versão da extensão: **0.6.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
+Versão da extensão: **0.6.1**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
 
 **Como preencher:** marque ✅ quando passar e ❌ quando falhar, e anote em **Observação** o que viu. Para os testes de canais, pausas e habilidades, combine antes com **um técnico de teste** que possa mudar de estado quando você pedir.
 
@@ -91,7 +91,7 @@ Versão da extensão: **0.6.0**. Como instalar: [extensao/LEIAME.md](../extensao
 | F6 | Sempre atualizado | Minimizar o navegador por 10 min com a janela aberta | O horário "actualizado" no rodapé continua avançando | | |
 | F7 | Minimizar a janela | Na janela própria, clicar em — | A janela encolhe até ficar só a barra, continua por cima das outras e mostra os totais | | |
 | F8 | Restaurar a janela | Clicar em ▢ | A janela volta ao tamanho de antes | | |
-| F9 | Animação na janela | Com a janela aberta e restaurada, repetir D1 | A animação aparece no alto da janela, sem ficar escondida atrás dos avisos | | |
+| F9 | Animação na janela | Com a janela aberta e restaurada, repetir D1 com as seções recolhidas e depois abertas | Com espaço vazio, a animação aparece no meio dele (abaixo da lista, acima dos avisos); com a lista ocupando a janela, no meio da área visível. Nunca fica atrás dos avisos | | |
 
 ## G. Estabilidade
 | # | Teste | Como fazer | Esperado | ✅/❌ | Observação |

@@ -11,7 +11,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.6.0';
+  var VERSION = '0.6.1';
   if (window.__vigiaFive9) {
     if (window.__vigiaFive9.version === VERSION) return;
     if (typeof window.__vigiaFive9.stop === 'function') window.__vigiaFive9.stop();
@@ -408,12 +408,34 @@
     if (!burstBusy) nextBurst();
   }
 
+  // Põe a animação no meio do espaço vazio: entre o fim do conteúdo (rodapé) e os avisos de baixo.
+  // Sem espaço vazio (lista comprida), vai para o meio da área visível, acima dos avisos.
+  // Na página, o painel não tem espaço vazio: a animação fica no meio do painel.
+  var BURST_CENTER = 168;   // distância do topo da camada (260 px) até o centro do emoji + legenda
+  function positionBurst() {
+    var layer = els.burst;
+    var p = els.panel.getBoundingClientRect();
+    var mid;
+    if (floatWin) {
+      var body = els.body.getBoundingClientRect();
+      var contentBottom = Math.min(els.foot.getBoundingClientRect().bottom, body.bottom);
+      var bottom = p.bottom - 8;
+      if (els.toasts.children.length) bottom = Math.min(bottom, els.toasts.getBoundingClientRect().top - 8);
+      mid = bottom - contentBottom >= 150 ? (contentBottom + bottom) / 2 : (p.top + els.head.getBoundingClientRect().height + bottom) / 2;
+    } else {
+      mid = p.top + p.height / 2;
+    }
+    layer.style.top = Math.round(mid - p.top - BURST_CENTER) + 'px';
+    layer.style.bottom = 'auto';
+  }
+
   function nextBurst() {
     var b = burstQueue.shift();
     var layer = els.burst;
     layer.textContent = '';
     if (!b) { burstBusy = false; return; }
     burstBusy = true;
+    try { positionBurst(); } catch (e) { /* fica na posição padrão */ }
     layer.appendChild(el('div', 'big', b.emoji));
     layer.appendChild(el('div', 'cap', b.caption));
     var parts = b.parts.length ? b.parts : [b.emoji];
@@ -520,7 +542,6 @@
     '@keyframes a-float{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-3px) rotate(4deg)}}',
     '@keyframes a-shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-2px)}40%,80%{transform:translateX(2px)}}',
     '.burst{position:absolute;left:0;right:0;bottom:0;height:260px;pointer-events:none;overflow:visible;z-index:5}',
-    '.panel.float .burst{top:36px;bottom:auto}',   // na janela própria os avisos ficam embaixo: animação no alto
     '.burst .big{position:absolute;left:50%;bottom:80px;font-size:64px;line-height:1;transform:translateX(-50%);filter:drop-shadow(0 6px 12px rgba(0,0,0,.55));animation:big-in 2.6s ease-out forwards}',
     '.burst .cap{position:absolute;left:50%;bottom:40px;transform:translateX(-50%);max-width:92%;overflow:hidden;text-overflow:ellipsis;background:rgba(31,43,56,.95);border:1px solid #2f3d4c;color:#fff;padding:5px 12px;border-radius:14px;font-size:13px;font-weight:600;white-space:nowrap;animation:cap-in 2.6s ease-out forwards}',
     '.burst .p{position:absolute;left:50%;bottom:110px;font-size:22px;line-height:1;opacity:0;animation:particle 1.7s ease-out forwards}',

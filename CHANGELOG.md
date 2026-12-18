@@ -2,6 +2,13 @@
 
 Versões da extensão Vigía Five9 (`extensao/`).
 
+## [0.6.1] - 2026-12-18
+### Alterado
+- **Posição da animação grande.** Na janela própria ela não fica mais colada no cabeçalho, em cima das seções.
+  - Com espaço vazio, aparece no meio dele: abaixo da lista e acima dos avisos de baixo. Ela acompanha quando há mais avisos na tela.
+  - Com a lista ocupando a janela toda, aparece no meio da área visível.
+  - No painel dentro da página, aparece no meio do painel.
+
 ## [0.6.0] - 2026-12-18
 ### Adicionado
 - Seção **"Listos y disponibles"**, com o total numa pílula verde no cabeçalho.

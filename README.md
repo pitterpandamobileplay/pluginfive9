@@ -89,4 +89,4 @@ Veja [ferramentas/README.md](ferramentas/README.md) e [docs/arquitetura.md](docs
 O checklist da fase 1 está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só começa depois que a fase 1 for validada pelos coordenadores.
 
 ## Versão atual
-**0.6.0.** Veja o [CHANGELOG](CHANGELOG.md).
+**0.6.1.** Veja o [CHANGELOG](CHANGELOG.md).

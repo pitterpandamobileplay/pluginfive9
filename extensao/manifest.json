@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Vigía Five9",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Fase 1: avisa al coordinador de técnicos en Listo con canal desconectado, técnicos disponibles, pausas (con sonido, animación y duración de cada pausa) y habilidades inactivas, con buscador de técnicos y habilidades. No modifica nada en Five9.",
   "content_scripts": [
     {

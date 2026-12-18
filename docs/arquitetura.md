@@ -117,7 +117,9 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 ### Animações
 - `PAUSE_STYLES` liga cada pausa, por expressão regular sobre o nome, a um emoji, uma animação de linha (`bounce`, `wiggle`, `pulse`, `float`, `shake`), uma frase e os emojis do "confete". Pausas sem estilo usam ⏸️.
 - `burst()` põe numa fila (máximo `CFG.burstQueueMax`) a animação grande: emoji de 64 px, legenda e 8 partículas com direção aleatória. Cada uma dura `CFG.burstMs`; elas saem uma de cada vez.
-- A camada `.burst` não recebe cliques. Na janela própria ela fica no alto, porque os avisos ficam embaixo.
+- A camada `.burst` não recebe cliques. `positionBurst()` escolhe a altura a cada animação:
+  - **janela própria:** no meio do espaço vazio entre o rodapé e o primeiro aviso de baixo. Se a lista ocupar a janela toda (menos de 150 px livres), no meio da área visível entre o cabeçalho e os avisos;
+  - **página:** no meio do painel.
 - `resetBurst()` limpa a fila e cancela o relógio ao minimizar, ao trocar de janela e em `stop()`.
 - `.panel.still` (✨ desligado) e `prefers-reduced-motion` param as animações das linhas.
 
