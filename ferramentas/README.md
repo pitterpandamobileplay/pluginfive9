@@ -11,7 +11,8 @@ Scripts em PowerShell 5.1 (já vem no Windows, sem instalar nada) que leem a tel
 |---|---|
 | `abrir-edge-depuracao.ps1` | Abre um Edge separado, com perfil próprio e porta de depuração local 9222, na tela de login do Five9 |
 | `aguardar-login.ps1` | Espera a tela de supervisão terminar de carregar depois do login |
-| `injetar-vigia.ps1` | Carrega `extensao/vigia.js` na página sem instalar. Com `-AbrirJanela`, abre também a janela própria |
+| `injetar-vigia.ps1` | Carrega `extensao/config.js` e `extensao/vigia.js` na página sem instalar, aplicando o `config.local.json` se existir. Com `-AbrirJanela`, abre também a janela própria |
+| `empacotar.ps1` | Gera o pacote para distribuir ao time em `dist\` (pasta e `.zip`), com o `config.js` preenchido a partir do `config.local.json` e o guia `LEEME.md` em espanhol. Com `-SemZip`, só a pasta |
 | `gravar-rede.ps1` | Grava as chamadas de alteração (PUT/POST) que a tela faz quando o coordenador age manualmente, sem cabeçalhos |
 | `cdp.ps1` | Funções comuns (Chrome DevTools Protocol) usadas pelos outros scripts |
 
@@ -23,6 +24,13 @@ cd ferramentas
 .\aguardar-login.ps1           # 3. espera a tela carregar
 .\injetar-vigia.ps1 -AbrirJanela   # 4. testa a versão local do Vigía
 ```
+
+Para gerar o pacote do time (não precisa do Edge de depuração):
+```powershell
+# config.local.json na raiz do projeto, fora do GitHub:  { "feedbackEmail": "pessoa@empresa.com" }
+.\empacotar.ps1                # dist\vigia-five9-{versão}\ e dist\vigia-five9-{versão}.zip
+```
+O `.zip` é montado com caminhos em `/`, que todos os descompactadores aceitam. O `Compress-Archive` do PowerShell 5.1 usaria `\`. A pasta `dist\` fica fora do GitHub porque o `config.js` dela leva o e-mail.
 
 Para entender uma ação da tela:
 ```powershell

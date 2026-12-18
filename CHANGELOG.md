@@ -2,6 +2,20 @@
 
 Versões da extensão Vigía Five9 (`extensao/`).
 
+## [0.7.0] - 2026-12-18
+### Adicionado
+- **Botão 📝 para relatar falhas e sugerir melhorias**, no cabeçalho e no link do rodapé "¿Algo falla o tienes una idea? Envíanos un comentario".
+  - O coordenador escolhe "🐞 Algo falla" ou "💡 Tengo una idea" e escreve o texto.
+  - **✉️ Enviar por correo** abre o programa de e-mail do coordenador com destinatário, assunto ("[Vigía Five9] Fallo: …") e texto prontos. Nada é enviado sem ele clicar em Enviar no próprio e-mail.
+  - **Copiar texto** copia o relato completo, para colar num e-mail ou no Teams.
+  - O relato leva **dados técnicos**: versão, navegador, modo do painel, totais do Five9 e os últimos erros do Vigía. **Nenhum nome de técnico.** O coordenador vê esses dados antes e pode desmarcar.
+  - O texto fica guardado ao fechar o quadro e é apagado depois de enviado ou copiado.
+- **`extensao/config.js`**: configuração do pacote. No GitHub fica vazio; o e-mail que recebe os relatos vem de `config.local.json`, que fica só no computador de quem gera o pacote.
+- **`ferramentas/empacotar.ps1`**: gera em `dist\` a pasta e o `.zip` para distribuir ao time, com o `config.js` preenchido e o guia em espanhol.
+- **`extensao/LEEME.md`**: guia de instalação e uso em espanhol, para supervisão e coordenação.
+- `__vigiaFive9.status()` mostra se o destinatário do feedback está configurado e quantos erros recentes houve.
+- `ferramentas/injetar-vigia.ps1` aplica o `config.local.json` na injeção de teste, como no pacote.
+
 ## [0.6.1] - 2026-12-18
 ### Alterado
 - **Posição da animação grande.** Na janela própria ela não fica mais colada no cabeçalho, em cima das seções.

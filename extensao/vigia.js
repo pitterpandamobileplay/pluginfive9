@@ -11,11 +11,16 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.6.1';
+  var VERSION = '0.7.0';
   if (window.__vigiaFive9) {
     if (window.__vigiaFive9.version === VERSION) return;
     if (typeof window.__vigiaFive9.stop === 'function') window.__vigiaFive9.stop();
   }
+
+  // Configuração do pacote distribuído (config.js, carregado antes deste arquivo). No GitHub fica vazia.
+  var CONF = window.__vigiaFive9Config || {};
+  var FEEDBACK_EMAIL = String(CONF.feedbackEmail || '').trim();
+  if (!/^[^@\s?&]+@[^@\s?&]+\.[^@\s?&]+$/.test(FEEDBACK_EMAIL)) FEEDBACK_EMAIL = '';
 
   var CFG = {
     pollMs: 3000,              // intervalo de leitura do estado em memória
@@ -84,6 +89,9 @@
     query: '',              // texto da busca (só nesta aba, não é guardado)
     expanded: {},           // agentId -> resultado da busca com todas as habilidades abertas
     lastSnap: null,         // última leitura, para a busca responder sem esperar o próximo ciclo
+    errors: [],             // últimos erros do ciclo (só a mensagem), para o relato de falha
+    fbType: null,           // tipo do relato em edição: 'fallo' ou 'sugerencia'
+    fbDone: false,          // relato já enviado ou copiado: limpa o texto ao fechar
     prev: {},               // agentId -> situação na leitura anterior
     seen: {},               // chave de linha -> marcado como visto pelo coordenador
     history: [],            // pausas encerradas hoje
@@ -565,6 +573,28 @@
     '.fclear:hover{color:#e6edf3}',
     '.status{padding:8px 10px;color:#8fa3b8}',
     '.foot{padding:4px 10px 6px;color:#6b7d90;font-size:11px;border-top:1px solid #2f3d4c}',
+    '.flink{display:block;margin-top:4px;cursor:pointer;color:#58a6ff}',
+    '.flink:hover{text-decoration:underline}',
+    '.panel.fb-open{min-height:440px}',
+    '.fbk{position:absolute;inset:0;z-index:8;display:none;overflow:auto;background:rgba(10,16,22,.88);border-radius:inherit}',
+    '.fbk.show{display:block}',
+    '.fbk .box{margin:10px;padding:12px;display:flex;flex-direction:column;gap:8px;background:#1f2b38;border:1px solid #2f3d4c;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45)}',
+    '.fbk h3{margin:0;font-size:14px;color:#e6edf3}',
+    '.fbk .types{display:flex;gap:6px}',
+    '.fbk .type{flex:1;cursor:pointer;text-align:center;padding:7px 4px;border:1px solid #2f3d4c;border-radius:6px;background:#16202b;color:#c9d6e3;user-select:none}',
+    '.fbk .type.on{border-color:#1f6feb;background:#13294b;color:#fff;font-weight:600}',
+    '.fbk textarea{width:100%;min-height:110px;resize:vertical;background:#16202b;color:#e6edf3;border:1px solid #2f3d4c;border-radius:6px;padding:8px;font-size:12px;line-height:1.4;outline:none}',
+    '.fbk textarea:focus{border-color:#1f6feb}',
+    '.fbk textarea::placeholder{color:#6b7d90}',
+    '.fbk label{display:flex;gap:6px;align-items:flex-start;color:#c9d6e3;font-size:11.5px;cursor:pointer}',
+    '.fbk pre{margin:0;max-height:110px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:#16202b;border:1px solid #2f3d4c;border-radius:6px;padding:6px 8px;color:#8fa3b8;font:11px Consolas,"Courier New",monospace}',
+    '.fbk .hint{color:#8fa3b8;font-size:11px;line-height:1.4}',
+    '.fbk .btns{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}',
+    '.fbk button{border:0;border-radius:5px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;background:#2f3d4c;color:#e6edf3}',
+    '.fbk button.pri{background:#1f6feb;color:#fff}',
+    '.fbk button:disabled{opacity:.45;cursor:default}',
+    '.fbk .msg{color:#7ee787;font-size:11.5px;line-height:1.4}',
+    '.fbk .msg.err{color:#ff7b72}',
     '.toasts{position:fixed;right:16px;bottom:calc(24px + 60vh + 12px);display:flex;flex-direction:column;gap:6px;width:380px;z-index:2147483647}',
     '.panel.min ~ .toasts{bottom:72px}',
     '.panel.float ~ .toasts{left:8px;right:8px;bottom:8px;width:auto}',
@@ -624,7 +654,10 @@
     els.soundBtn = headButton('sound', function () { mem.ui.mute = !mem.ui.mute; saveUi(); ensureAudio(); updateButtons(); if (!mem.ui.mute) playSound('chime', true); });
     els.minBtn = headButton('min', toggleMin);
     els.floatBtn = headButton('float', function () { if (floatWin) closeFloat(); else openFloat(); });
-    [els.animBtn, els.soundBtn, els.minBtn, els.floatBtn].forEach(function (b) { head.appendChild(b); });
+    els.fbBtn = headButton('feedback', openFeedback);
+    els.fbBtn.textContent = '📝';
+    els.fbBtn.title = 'Enviar un fallo o una sugerencia';
+    [els.fbBtn, els.animBtn, els.soundBtn, els.minBtn, els.floatBtn].forEach(function (b) { head.appendChild(b); });
     head.addEventListener('click', toggleMin);
     els.panel.appendChild(head);
 
@@ -661,11 +694,17 @@
       els.body.appendChild(list);
       applySection(s.kind);
     });
-    els.foot = el('div', 'foot', '');
+    els.foot = el('div', 'foot');
+    els.footText = el('span');
+    els.foot.appendChild(els.footText);
+    var fbLink = el('span', 'flink', '📝 ¿Algo falla o tienes una idea? Envíanos un comentario');
+    fbLink.addEventListener('click', openFeedback);
+    els.foot.appendChild(fbLink);
     els.body.appendChild(els.foot);
     els.panel.appendChild(els.body);
     els.burst = el('div', 'burst');
     els.panel.appendChild(els.burst);
+    buildFeedback();
     shadow.appendChild(els.panel);
 
     els.toasts = el('div', 'toasts');
@@ -795,6 +834,183 @@
       r.appendChild(box2);
       box.appendChild(r);
     });
+  }
+
+  // ---------- feedback: relatar falhas e sugerir melhorias ----------
+  // Formulário dentro do painel. "Enviar por correo" abre o e-mail do coordenador com o relato pronto,
+  // para FEEDBACK_EMAIL (config.js do pacote). O texto também vai para a área de transferência.
+  function isolateKeys(input) {
+    // as teclas não podem chegar aos atalhos de teclado da página do Five9
+    ['keydown', 'keyup', 'keypress'].forEach(function (t) { input.addEventListener(t, function (ev) { ev.stopPropagation(); }); });
+  }
+
+  function buildFeedback() {
+    var o = els.fb = el('div', 'fbk');
+    var box = el('div', 'box');
+    box.appendChild(el('h3', null, '📝 Enviar un fallo o una sugerencia'));
+    var types = el('div', 'types');
+    els.fbTypes = {};
+    [['fallo', '🐞 Algo falla'], ['sugerencia', '💡 Tengo una idea']].forEach(function (t) {
+      var b = el('span', 'type', t[1]);
+      b.addEventListener('click', function () { setFbType(t[0]); });
+      els.fbTypes[t[0]] = b;
+      types.appendChild(b);
+    });
+    box.appendChild(types);
+    var ta = els.fbText = el('textarea');
+    ta.setAttribute('spellcheck', 'true');
+    isolateKeys(ta);
+    ta.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeFeedback(); });
+    ta.addEventListener('input', updateFeedback);
+    box.appendChild(ta);
+    var lab = el('label');
+    var cb = els.fbDiag = el('input');
+    cb.type = 'checkbox';
+    cb.checked = true;
+    cb.addEventListener('change', updateFeedback);
+    lab.appendChild(cb);
+    lab.appendChild(el('span', null, 'Incluir datos técnicos (versión, navegador, totales del panel y errores). No incluye nombres de técnicos.'));
+    box.appendChild(lab);
+    els.fbPre = el('pre');
+    box.appendChild(els.fbPre);
+    els.fbHint = el('div', 'hint');
+    box.appendChild(els.fbHint);
+    var btns = el('div', 'btns');
+    var cancel = el('button', null, 'Cerrar');
+    cancel.addEventListener('click', closeFeedback);
+    els.fbCopy = el('button', null, 'Copiar texto');
+    els.fbCopy.title = 'Copia el mensaje para pegarlo en un correo, en Teams o donde prefieras';
+    els.fbCopy.addEventListener('click', function () { sendFeedback(false); });
+    els.fbSend = el('button', 'pri', '✉️ Enviar por correo');
+    els.fbSend.addEventListener('click', function () { sendFeedback(true); });
+    [cancel, els.fbCopy, els.fbSend].forEach(function (b) { btns.appendChild(b); });
+    box.appendChild(btns);
+    els.fbMsg = el('div', 'msg');
+    box.appendChild(els.fbMsg);
+    o.appendChild(box);
+    els.panel.appendChild(o);
+  }
+
+  function openFeedback() {
+    if (mem.ui.min) toggleMin();
+    els.panel.classList.add('fb-open');
+    els.fb.classList.add('show');
+    els.fbMsg.textContent = '';
+    setFbType(mem.fbType || 'fallo');
+    setTimeout(function () { try { els.fbText.focus(); } catch (e) { /* ignore */ } }, 0);
+  }
+
+  function closeFeedback() {
+    els.fb.classList.remove('show');
+    els.panel.classList.remove('fb-open');
+    if (mem.fbDone) { els.fbText.value = ''; mem.fbDone = false; mem.fbType = null; }
+  }
+
+  function setFbType(t) {
+    mem.fbType = t;
+    Object.keys(els.fbTypes).forEach(function (k) { els.fbTypes[k].classList.toggle('on', k === t); });
+    els.fbText.placeholder = t === 'sugerencia'
+      ? 'Cuéntanos tu idea: qué te gustaría ver en el panel y para qué te ayudaría.'
+      : 'Cuéntanos qué pasó: qué estabas haciendo, qué esperabas ver y qué viste. Si puedes, indica la hora y el técnico afectado.';
+    updateFeedback();
+  }
+
+  function updateFeedback() {
+    var ok = els.fbText.value.trim().length >= 3;
+    els.fbSend.disabled = !ok;
+    els.fbCopy.disabled = !ok;
+    els.fbPre.style.display = els.fbDiag.checked ? '' : 'none';
+    els.fbPre.textContent = diagnostics();
+    els.fbHint.textContent = (FEEDBACK_EMAIL
+      ? 'Se abrirá tu correo con el mensaje listo para ' + FEEDBACK_EMAIL + '. Solo tienes que revisarlo y pulsar Enviar.'
+      : 'No hay un destinatario configurado: se abrirá tu correo sin destinatario y tendrás que escribir la dirección.') +
+      (mem.fbType === 'fallo' ? ' Si es un fallo, una captura de pantalla ayuda mucho: Win+Mayús+S y pégala en el correo.' : '');
+  }
+
+  function browserName() {
+    var ua = navigator.userAgent, m;
+    var name = (m = ua.match(/Edg\/(\d+)/)) ? 'Edge ' + m[1]
+      : (m = ua.match(/OPR\/(\d+)/)) ? 'Opera ' + m[1]
+      : (m = ua.match(/Firefox\/(\d+)/)) ? 'Firefox ' + m[1]
+      : (m = ua.match(/Chrome\/(\d+)/)) ? 'Chrome ' + m[1] : 'otro';
+    var os = /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+    return name + (os ? ' · ' + os : '');
+  }
+
+  // Dados técnicos do relato: só versões, modo do painel, totais e erros. Nenhum nome de técnico.
+  function diagnostics() {
+    var s = mem.lastSnap, w = activeWin();
+    var lines = [
+      'Vigía Five9 ' + VERSION + ' · ' + new Date().toLocaleString('es-ES'),
+      'Navegador: ' + browserName(),
+      'Panel: ' + (floatWin ? (floatIsPip ? 'ventana flotante' : 'ventana aparte') : 'en la página') + ' (' + w.innerWidth + '×' + w.innerHeight + ')' +
+        ' · sonido ' + (mem.ui.mute ? 'no' : 'sí') + ' · animaciones ' + (mem.ui.noAnim ? 'no' : 'sí') +
+        ' · filtros ' + ((mem.ui.filtro_pausa || mem.ui.filtro_habilidad) ? 'activos' : 'ninguno'),
+      s ? 'Five9: ' + s.loggedIn + ' conectados · ' + s.free.length + ' disponibles · ' + s.busy + ' atendiendo · ' + s.pauses.length + ' en pausa · ' +
+        s.channels.length + ' sin canal · ' + s.skills.length + ' con habilidades inactivas · ' + mem.history.length + ' pausas finalizadas hoy'
+        : 'Five9: sin datos todavía',
+      'Errores recientes: ' + (mem.errors.length ? mem.errors.map(function (e) { return fmtClock(e.at) + ' ' + e.msg; }).join(' | ') : 'ninguno')
+    ];
+    return lines.join('\n');
+  }
+
+  function buildReport() {
+    var type = mem.fbType === 'sugerencia' ? 'Sugerencia' : 'Fallo';
+    var desc = els.fbText.value.trim();
+    var first = desc.split(/\r?\n/)[0];
+    var subject = '[Vigía Five9] ' + type + ': ' + (first.length > 60 ? first.slice(0, 57) + '…' : first);
+    var body = 'Tipo: ' + type + '\n\n' + desc +
+      (els.fbDiag.checked ? '\n\n— Datos técnicos (automáticos, sin nombres de técnicos) —\n' + diagnostics() : '');
+    return { subject: subject, body: body, text: 'Para: ' + (FEEDBACK_EMAIL || '(escribe la dirección)') + '\nAsunto: ' + subject + '\n\n' + body };
+  }
+
+  function copyText(text) {
+    var doc = host.ownerDocument, ok = false;
+    var ta = doc.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    doc.body.appendChild(ta);
+    ta.select();
+    try { ok = doc.execCommand('copy'); } catch (e) { /* sem permissão */ }
+    ta.remove();
+    try {
+      var nav = (doc.defaultView || window).navigator;
+      if (nav.clipboard && nav.clipboard.writeText) { nav.clipboard.writeText(text).catch(function () { /* fica a cópia acima */ }); ok = true; }
+    } catch (e) { /* ignore */ }
+    return ok;
+  }
+
+  // Abre o e-mail por um quadro invisível e temporário: a página do Five9 não recebe aviso de saída.
+  function openMail(url) {
+    var doc = host.ownerDocument;
+    var f = doc.createElement('iframe');
+    f.style.display = 'none';
+    f.setAttribute('aria-hidden', 'true');
+    doc.body.appendChild(f);
+    try { f.contentWindow.location.href = url; } catch (e) { f.src = url; }
+    setTimeout(function () { try { f.remove(); } catch (e) { /* ignore */ } }, 5000);
+  }
+
+  function sendFeedback(viaMail) {
+    var r = buildReport();
+    var copied = copyText(viaMail ? r.body : r.text);
+    els.fbMsg.classList.remove('err');
+    if (viaMail) {
+      var enc = function (s) { return encodeURIComponent(s.replace(/\r?\n/g, '\r\n')); };
+      var url = 'mailto:' + FEEDBACK_EMAIL + '?subject=' + enc(r.subject) + '&body=' + enc(r.body);
+      // URL muito longa falha em alguns programas de e-mail: manda só o aviso e o texto vai pela área de transferência
+      if (url.length > 1900) url = 'mailto:' + FEEDBACK_EMAIL + '?subject=' + enc(r.subject) + '&body=' + enc('El texto completo está copiado: pégalo aquí con Ctrl+V.\n\n');
+      openMail(url);
+      els.fbMsg.textContent = '✅ Se abrió tu correo con el mensaje listo' + (FEEDBACK_EMAIL ? ' para ' + FEEDBACK_EMAIL : '') + '. Revísalo y pulsa Enviar. ' +
+        (copied ? 'Si no se abrió, el texto ya está copiado: pégalo en un correo nuevo con Ctrl+V.' : '');
+    } else if (copied) {
+      els.fbMsg.textContent = '✅ Texto copiado. Pégalo con Ctrl+V en un correo' + (FEEDBACK_EMAIL ? ' para ' + FEEDBACK_EMAIL : '') + ' o en un mensaje de Teams.';
+    } else {
+      els.fbMsg.classList.add('err');
+      els.fbMsg.textContent = 'No se pudo copiar automáticamente: selecciona el texto del cuadro y cópialo con Ctrl+C.';
+    }
+    if (viaMail || copied) mem.fbDone = true;   // ao fechar, limpa o texto já enviado
   }
 
   function supportsPip() {
@@ -982,7 +1198,7 @@
         list.appendChild(r);
       });
     });
-    els.foot.textContent = snap.loggedIn + ' técnicos conectados: ' + snap.free.length + ' disponibles, ' + snap.busy + ' atendiendo, ' +
+    els.footText.textContent = snap.loggedIn + ' técnicos conectados: ' + snap.free.length + ' disponibles, ' + snap.busy + ' atendiendo, ' +
       snap.pauses.length + ' en pausa · actualizado ' + new Date(snap.at).toLocaleTimeString('es-ES') +
       ' · haz clic en un técnico para marcarlo como visto; pasa el ratón por su nombre para ver sus habilidades';
     renderSearch(snap);
@@ -1116,7 +1332,11 @@
   }
 
   function safeTick() {
-    try { tick(); } catch (e) { console.warn('[Vigía Five9]', e); }
+    try { tick(); } catch (e) {
+      console.warn('[Vigía Five9]', e);
+      mem.errors.push({ at: Date.now(), msg: String((e && e.message) || e).slice(0, 140) });   // só a mensagem, para o relato
+      if (mem.errors.length > 5) mem.errors.shift();
+    }
   }
 
   function stop() {
@@ -1134,7 +1354,7 @@
   }
 
   function status() {
-    return { version: VERSION, audio: audioCtx ? audioCtx.state : 'none', mute: !!mem.ui.mute, anim: !mem.ui.noAnim, min: !!mem.ui.min, float: floatWin ? (floatIsPip ? 'flotante' : 'aparte') : null, floatWanted: !!mem.ui.floatWanted, baseline: mem.baseline, history: mem.history.length, filtros: { pausa: mem.ui.filtro_pausa || null, habilidad: mem.ui.filtro_habilidad || null } };
+    return { version: VERSION, audio: audioCtx ? audioCtx.state : 'none', mute: !!mem.ui.mute, anim: !mem.ui.noAnim, min: !!mem.ui.min, float: floatWin ? (floatIsPip ? 'flotante' : 'aparte') : null, floatWanted: !!mem.ui.floatWanted, baseline: mem.baseline, history: mem.history.length, filtros: { pausa: mem.ui.filtro_pausa || null, habilidad: mem.ui.filtro_habilidad || null }, feedbackConfigurado: !!FEEDBACK_EMAIL, errores: mem.errors.length };
   }
 
   // Demostración (para probar animación y sonido sin esperar a un técnico): __vigiaFive9.demo('WC')

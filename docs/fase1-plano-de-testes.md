@@ -1,6 +1,6 @@
 # Vigía Five9, fase 1: plano de testes
 
-Versão da extensão: **0.6.1**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
+Versão da extensão: **0.7.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
 
 **Como preencher:** marque ✅ quando passar e ❌ quando falhar, e anote em **Observação** o que viu. Para os testes de canais, pausas e habilidades, combine antes com **um técnico de teste** que possa mudar de estado quando você pedir.
 
@@ -31,7 +31,7 @@ Versão da extensão: **0.6.1**. Como instalar: [extensao/LEIAME.md](../extensao
 | B10 | Filtro com pausa vazia | Filtrar por uma pausa e esperar o último técnico sair dela | O botão continua com "· 0" e a lista diz "Ningún técnico con este filtro ahora" | | |
 | B11 | Avisos com filtro | Com o filtro em Comida, um técnico entra em WC | O aviso, a animação e o som do WC aparecem normalmente | | |
 | B12 | Habilidades na dica | Passar o mouse sobre o nome de um técnico em qualquer seção | Aparecem as habilidades ativas e inativas, com a prioridade | | |
-| B13 | Cabeçalho cabe | Estreitar o painel ou a janela própria | Todos os botões (✨ 🔔 — ⧉) continuam visíveis; o título encolhe antes | | |
+| B13 | Cabeçalho cabe | Estreitar o painel ou a janela própria | Todos os botões (📝 ✨ 🔔 — ⧉) continuam visíveis; o título encolhe antes | | |
 
 ## B2. Disponíveis e busca
 | # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
@@ -99,6 +99,20 @@ Versão da extensão: **0.6.1**. Como instalar: [extensao/LEIAME.md](../extensao
 | G1 | Turno inteiro | Deixar o Vigía aberto durante um turno | O navegador e o Five9 não ficam lentos e o painel não para | | |
 | G2 | Vários coordenadores | Dois ou mais coordenadores usando ao mesmo tempo | Cada um vê o seu painel, sem interferência | | |
 | G3 | Nada muda no Five9 | Comparar o Five9 com e sem o Vigía | O Vigía não muda estado, canal nem habilidade de ninguém | | |
+
+## H. Falhas e sugestões (📝)
+| # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
+|---|---|---|---|---|---|
+| H1 | Abrir | Clicar em 📝 no cabeçalho e, depois, no link do rodapé "¿Algo falla o tienes una idea?…" | Abre o quadro "📝 Enviar un fallo o una sugerencia" sobre o painel, com "🐞 Algo falla" escolhido. Com o painel minimizado, ele é restaurado antes | | |
+| H2 | Botões desligados | Abrir sem escrever nada | "Copiar texto" e "✉️ Enviar por correo" ficam desligados até haver 3 letras | | |
+| H3 | Dados técnicos | Ler o quadro cinza | Versão, navegador, modo do painel e totais do Five9. **Nenhum nome de técnico.** Desmarcar a caixa esconde o quadro e tira os dados do relato | | |
+| H4 | Destinatário | Ler o texto abaixo dos dados | "Se abrirá tu correo con el mensaje listo para {e-mail do pacote}" | | |
+| H5 | Enviar por e-mail | Escrever um teste e clicar em "✉️ Enviar por correo" | O e-mail abre com destinatário, assunto "[Vigía Five9] Fallo: …" e o texto com os dados técnicos. O Five9 não mostra aviso de saída. Na primeira vez o navegador pode perguntar se pode abrir o Outlook | | |
+| H6 | Enviar da janela própria | Repetir H5 com o painel na janela flutuante | Mesmo resultado | | |
+| H7 | Copiar | Clicar em "Copiar texto" e colar num e-mail ou no Teams | Cola "Para:", "Asunto:" e o relato completo | | |
+| H8 | Sugestão | Escolher "💡 Tengo una idea" e enviar | O assunto fica "[Vigía Five9] Sugerencia: …" | | |
+| H9 | Rascunho | Escrever, fechar com Esc ou "Cerrar" e abrir de novo | O texto continua lá. Depois de enviar ou copiar e fechar, o quadro abre vazio | | |
+| H10 | Sem atalhos do Five9 | Escrever letras e números no quadro | Nada muda na tela do Five9 | | |
 
 ## Problemas encontrados
 | Data/hora | Coordenador | Navegador | Teste | O que aconteceu | Print? |

@@ -33,6 +33,7 @@ A interface do painel é **toda em espanhol**, como o Five9. Entre parênteses, 
 - **🔎 Busca:** por nome do técnico (mostra o estado e todas as habilidades, com prioridade e as inativas riscadas) ou por habilidade (mostra quem a tem). Passar o mouse sobre um nome também mostra as habilidades.
 - **Filtros:** "En pausa" filtra por tipo de pausa (botões com o total de cada uma) e "Con habilidades inactivas" filtra por habilidade (lista suspensa). Os avisos continuam valendo para todos os técnicos.
 - **Janela própria (⧉):** no Edge, Chrome, Opera e Brave, o painel pode ficar numa **janela flutuante sobre todas as janelas**. No Firefox, abre uma janela separada comum. Minimizada, a janela encolhe até a barra.
+- **📝 Falhas e sugestões:** o coordenador escreve o que aconteceu ou a ideia, e o Vigía abre o e-mail dele com o relato pronto, mais os dados técnicos (versão, navegador, totais), sem nomes de técnicos.
 
 Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 
@@ -46,8 +47,8 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 ## Segurança e privacidade
 - **Sem credenciais:** a extensão **não pede, não vê e não guarda** usuário nem senha. Ela usa a sessão de quem fez o login.
 - **Só leitura na fase 1:** a única chamada de rede própria lê os nomes dos motivos de pausa.
-- **Nada sai do navegador:** preferências e histórico do dia ficam no `localStorage` do próprio navegador, e nada é enviado para servidores de terceiros.
-- **Repositório sem dados da operação:** nenhum nome de técnico, ID, usuário ou senha está versionado. O `.gitignore` bloqueia arquivos de acesso locais e as saídas das ferramentas de investigação.
+- **Nada sai do navegador:** preferências e histórico do dia ficam no `localStorage` do próprio navegador, e nada é enviado para servidores de terceiros. Os relatos do 📝 saem pelo e-mail do próprio coordenador, só quando ele clica em Enviar.
+- **Repositório sem dados da operação:** nenhum nome de técnico, ID, usuário ou senha está versionado. O `.gitignore` bloqueia arquivos de acesso locais, as saídas das ferramentas de investigação, o `config.local.json` e os pacotes de `dist/`, que levam o e-mail de quem recebe os relatos.
 
 ## Estrutura do repositório
 ```
@@ -56,8 +57,10 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 ├── CHANGELOG.md                 histórico de versões da extensão
 ├── extensao/                    a extensão (Manifest V3)
 │   ├── manifest.json
-│   ├── vigia.js                 todo o código: leitura, regras, painel, som, animações, janela própria
-│   └── LEIAME.md                instalação e uso, para coordenadores
+│   ├── config.js                configuração do pacote (vazia aqui; preenchida por empacotar.ps1)
+│   ├── vigia.js                 todo o código: leitura, regras, painel, som, animações, janela própria, feedback
+│   ├── LEIAME.md                instalação, uso e distribuição, em português
+│   └── LEEME.md                 guia em espanhol para supervisão e coordenação (vai no pacote)
 ├── docs/
 │   ├── investigacao-tecnica.md  como a tela do Five9 funciona por dentro (dados, eventos, chamadas)
 │   ├── arquitetura.md           como o Vigía funciona: ciclo, regras, interface, armazenamento
@@ -76,6 +79,13 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 
 Para o Firefox e para a distribuição pela TI, veja [extensao/LEIAME.md](extensao/LEIAME.md).
 
+**Gerar o pacote para o time:**
+```powershell
+# uma vez: config.local.json na raiz, com quem recebe os relatos do 📝 (fica fora do GitHub)
+#   { "feedbackEmail": "pessoa@empresa.com" }
+.\ferramentas\empacotar.ps1       # gera dist\vigia-five9-{versão}.zip, com o guia LEEME.md em espanhol
+```
+
 **Desenvolver e testar sem instalar:**
 ```powershell
 cd ferramentas
@@ -89,4 +99,4 @@ Veja [ferramentas/README.md](ferramentas/README.md) e [docs/arquitetura.md](docs
 O checklist da fase 1 está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só começa depois que a fase 1 for validada pelos coordenadores.
 
 ## Versão atual
-**0.6.1.** Veja o [CHANGELOG](CHANGELOG.md).
+**0.7.0.** Veja o [CHANGELOG](CHANGELOG.md).

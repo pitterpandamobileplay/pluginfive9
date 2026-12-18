@@ -30,7 +30,8 @@ snapshots/
 edge-five9/
 edge-profile/
 
-# Pacotes gerados da extensão
+# Pacotes gerados da extensão (levam o config.js preenchido, com o e-mail de feedback)
+dist/
 *.zip
 *.crx
 *.xpi

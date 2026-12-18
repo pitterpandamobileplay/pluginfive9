@@ -23,8 +23,9 @@ Como a extensão funciona por dentro. Para os detalhes da tela do Five9, veja [i
 - **Onde roda:** content script com `"world": "MAIN"`. Ele roda no mesmo contexto JavaScript da página do Five9, o que dá acesso a `require(...)` e a `window.Five9`. Isso não seria possível no "mundo isolado" padrão das extensões.
 - **Endereços em que é ativado:** `https://*.five9.com/clients/supervisor/*`.
 - **Sessão:** usa a sessão de quem fez o login. Não há senha, token nem chave no código.
+- **Arquivos carregados:** `config.js` (configuração do pacote, define `window.__vigiaFive9Config`) e depois `vigia.js`, na ordem do `manifest.json`.
 - **Rede:** a fase 1 só faz uma chamada própria, `GET …/reason_codes`, para os nomes das pausas, a cada 30 minutos.
-- **Dados guardados:** só no `localStorage` do navegador. Nada é enviado para fora.
+- **Dados guardados:** só no `localStorage` do navegador. Nada é enviado para fora. Os relatos do 📝 saem pelo programa de e-mail do coordenador, quando ele mesmo clica em Enviar.
 
 ## Ciclo de leitura
 1. `five9()` localiza os modelos da página e espera eles carregarem.
@@ -85,6 +86,7 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 
   | Botão | Classe | Função |
   |---|---|---|
+  | 📝 | `b-feedback` | abre o quadro de falhas e sugestões (`openFeedback()`) |
   | ✨ / 💤 | `b-anim` | liga ou desliga as animações (`ui.noAnim`) |
   | 🔔 / 🔕 | `b-sound` | liga ou desliga o som (`ui.mute`) |
   | — / ▢ | `b-min` | minimiza ou restaura (`ui.min`); clicar no título faz o mesmo |
@@ -133,6 +135,26 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 - O navegador exige um clique para abrir a janela. **Depois de recarregar a página**, ela não reabre sozinha: o painel mostra "Reabrir ventana" e o ⧉ pisca. O estado fica em `ui.floatWanted`.
 - Na saída da página (`beforeunload` / `pagehide`), `mem.unloading` evita marcar que a janela foi fechada pelo coordenador.
 
+### Falhas e sugestões (botão 📝)
+- O quadro `.fbk` cobre o painel e é criado uma vez só (`buildFeedback()`), como a busca. Abre pelo 📝 ou pelo link do rodapé (`.flink`). Se o painel estiver minimizado, ele é restaurado antes. `.panel.fb-open` garante altura mínima de 440 px.
+- Tipos: "🐞 Algo falla" ou "💡 Tengo una idea" (`mem.fbType`). Os botões de envio ficam desligados até haver 3 letras.
+- As teclas do quadro não passam para a página do Five9 (`isolateKeys()`). **Esc** fecha.
+- **Relato** (`buildReport()`): assunto `[Vigía Five9] Fallo: {primeira linha, até 60 letras}`, o tipo, o texto e, com a caixa marcada, os dados técnicos.
+- **Dados técnicos** (`diagnostics()`), sempre visíveis no quadro antes do envio:
+  - versão, data e hora, navegador e sistema (`browserName()`);
+  - modo e tamanho do painel, som, animações e se há filtro;
+  - totais da última leitura (conectados, disponíveis, atendendo, em pausa, sem canal, com habilidades inativas) e pausas encerradas hoje;
+  - as últimas 5 mensagens de erro do ciclo (`mem.errors`, gravadas por `safeTick()`).
+
+  **Nenhum nome de técnico, usuário ou ID.**
+- **✉️ Enviar por correo** (`sendFeedback(true)`):
+  - monta `mailto:{feedbackEmail}?subject=…&body=…`, com quebras de linha `\r\n`;
+  - abre o link por um `iframe` invisível e temporário (`openMail()`). A página do Five9 tem um aviso de saída (`beforeunload`), e abrir o `mailto:` na própria página poderia mostrá-lo;
+  - também copia o texto. Se o link passar de 1900 caracteres, limite de alguns programas de e-mail, o corpo vira só "pégalo aquí con Ctrl+V".
+- **Copiar texto** (`sendFeedback(false)`): copia o relato com "Para:" e "Asunto:". Usa `execCommand('copy')` e `navigator.clipboard`, porque cada um falha em situações diferentes (janela própria, permissões).
+- Depois de enviado ou copiado (`mem.fbDone`), o texto é apagado ao fechar o quadro. Fechado antes disso, fica guardado na memória da aba.
+- **Destinatário:** `feedbackEmail` de `window.__vigiaFive9Config`, validado. Vazio ou inválido, o e-mail abre sem destinatário e o quadro avisa.
+
 ### Som
 - Web Audio API, sem arquivo de áudio (`tone()`):
   - **padrão:** dois tons curtos;
@@ -162,10 +184,16 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 | `tickerMs` | 8000 | tempo do aviso piscando na barra minimizada |
 | `monitoredChannels` | CALL, VOICE_MAIL, CHAT, EMAIL | canais vigiados |
 
+## Configuração do pacote (`config.js`)
+- `extensao/config.js` define `window.__vigiaFive9Config` e é carregado antes do `vigia.js`. Hoje tem um campo: `feedbackEmail`, quem recebe os relatos do 📝.
+- **No GitHub ele fica vazio de propósito.** O e-mail real fica em `config.local.json`, na raiz do projeto, ignorado pelo git (`*.local.*`).
+- `ferramentas/empacotar.ps1` copia `manifest.json`, `vigia.js` e `LEEME.md` para `dist\vigia-five9-{versão}\`, gera ali o `config.js` com o e-mail e monta o `.zip`. A pasta `dist/` também é ignorada pelo git.
+- `ferramentas/injetar-vigia.ps1` aplica o `config.local.json` da mesma forma na injeção de teste.
+
 ## Diagnóstico
 No console do navegador (F12), na aba da tela de supervisão:
 ```js
-__vigiaFive9.status()      // versão, áudio, animações, minimizado, janela própria, histórico, filtros…
+__vigiaFive9.status()      // versão, áudio, animações, minimizado, janela própria, histórico, filtros, feedback configurado, erros…
 __vigiaFive9.demo('WC')    // mostra aviso, animação e som de uma pausa ("tecnico.demo"); demo('Listo') mostra 🎉
 __vigiaFive9.stop()        // desliga o Vigía nesta aba (até recarregar)
 ```

@@ -71,6 +71,22 @@ A volta para Listo ganha 🎉 **"¡De vuelta!"**, sem som. Canal desconectado mo
   - Você pode mover e redimensionar a janela, e o tamanho fica guardado.
   - **↩** volta o painel para a página. Fechar a janela tem o mesmo efeito.
 - **Se a página do Five9 recarregar**, a janela própria fecha. O painel volta no canto da página com o aviso **"Reabrir ventana"** e o botão ⧉ piscando em azul; um clique reabre. O navegador não deixa reabrir sozinho, sem um clique.
+- **📝 Relatar uma falha ou sugerir uma melhoria:** veja a seção abaixo.
+
+## Relatar falhas e sugerir melhorias (📝)
+O botão **📝** do cabeçalho, ou o link do rodapé **"¿Algo falla o tienes una idea? Envíanos un comentario"**, abre o quadro **"Enviar un fallo o una sugerencia"**:
+1. Escolha **🐞 Algo falla** ou **💡 Tengo una idea** e escreva o texto (pelo menos 3 letras).
+2. **✉️ Enviar por correo** abre o programa de e-mail do coordenador (Outlook, por exemplo) com destinatário, assunto e texto prontos. **Nada é enviado sem ele clicar em Enviar** no próprio e-mail.
+   - O assunto fica "[Vigía Five9] Fallo: (início do texto)" ou "[Vigía Five9] Sugerencia: …".
+   - O texto também é copiado. Se o e-mail não abrir, basta colar com Ctrl+V num e-mail novo.
+   - Se o texto for longo demais para abrir direto no e-mail, o e-mail abre com o aviso "pégalo aquí con Ctrl+V", e o texto completo fica copiado.
+3. **Copiar texto** copia o relato completo, com "Para:" e "Asunto:", para colar num e-mail ou numa mensagem do Teams.
+
+**Dados técnicos.** Com a caixa marcada (o padrão), o relato leva a versão do Vigía, o navegador, o modo e o tamanho do painel, som, animações, se há filtro, os totais do Five9 (conectados, disponíveis, em pausa…) e os últimos erros do Vigía. **Nenhum nome de técnico.** O quadro mostra esses dados antes do envio, e o coordenador pode desmarcar a caixa.
+
+O texto escrito fica guardado ao fechar o quadro (Cerrar ou Esc) e é apagado depois de enviado ou copiado.
+
+**Quem recebe os relatos** é definido no pacote distribuído ao time (`config.js`, gerado por `ferramentas/empacotar.ps1` a partir de `config.local.json`). No GitHub o `config.js` fica vazio: instalado direto da pasta `extensao`, o e-mail abre sem destinatário e o coordenador escreve o endereço.
 
 As escolhas (minimizado, som, animações, seções recolhidas, filtros, tamanho da janela) ficam guardadas neste navegador. O histórico de pausas também fica neste computador, para este coordenador, durante o dia. Ele só registra pausas que terminaram enquanto a tela de supervisão estava aberta.
 
@@ -78,11 +94,19 @@ As escolhas (minimizado, som, animações, seções recolhidas, filtros, tamanho
 
 ## Instalação
 
+### Distribuir ao time
+Para entregar aos coordenadores, gere o pacote em vez de copiar a pasta `extensao`:
+1. Na raiz do projeto, crie `config.local.json` com o e-mail que vai receber os relatos do 📝: `{ "feedbackEmail": "pessoa@empresa.com" }`. Esse arquivo não vai para o GitHub.
+2. Rode `ferramentas\empacotar.ps1`. Ele gera `dist\vigia-five9-{versão}\` e `dist\vigia-five9-{versão}.zip`, com o `config.js` preenchido e o guia em espanhol `LEEME.md`.
+3. Envie o `.zip` ao time. O `LEEME.md` dentro dele explica a instalação em espanhol.
+
+A pasta `dist\` também fica fora do GitHub, porque o `config.js` dela leva o e-mail.
+
 ### Edge ou Chrome
-1. Copie a pasta `extensao` para o computador do coordenador.
+1. Copie a pasta `extensao`, ou descompacte o `.zip` do pacote, numa pasta fixa do computador do coordenador. O navegador carrega a extensão dessa pasta: ela não pode ser apagada nem movida depois.
 2. Abra `edge://extensions` no Edge ou `chrome://extensions` no Chrome.
 3. Ative o **Modo de desenvolvedor**.
-4. Clique em **Carregar sem pacote** e escolha a pasta `extensao`.
+4. Clique em **Carregar sem pacote** e escolha a pasta que contém o `manifest.json` (`extensao` ou `vigia-five9-{versão}`).
 5. Abra ou recarregue a tela de supervisão do Five9. O painel aparece em alguns segundos.
 
 Para atualizar para uma versão nova, substitua os arquivos da pasta e clique em **Recarregar** (↻) na extensão, em `edge://extensions`. Depois recarregue a tela do Five9.
