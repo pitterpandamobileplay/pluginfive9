@@ -11,7 +11,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.0';
+  var VERSION = '0.5.0';
   if (window.__vigiaFive9) {
     if (window.__vigiaFive9.version === VERSION) return;
     if (typeof window.__vigiaFive9.stop === 'function') window.__vigiaFive9.stop();
@@ -460,6 +460,18 @@
     '.panel.still .emo,.panel.still .burst *{animation:none!important}',
     '@media (prefers-reduced-motion:reduce){.row .emo{animation:none!important}}',
     '.empty{padding:2px 10px 6px 28px;color:#6b7d90}',
+    '.filters{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 10px 6px 24px}',
+    '.filters.none{display:none}',
+    '.chip{cursor:pointer;padding:2px 8px;border-radius:10px;background:#1f2b38;border:1px solid #2f3d4c;color:#c9d6e3;font-size:11px;white-space:nowrap;user-select:none}',
+    '.chip:hover{border-color:#8fa3b8}',
+    '.chip.on{background:#d29922;border-color:#d29922;color:#111;font-weight:600}',
+    '.chip.zero-g{opacity:.6}',
+    '.flabel{color:#8fa3b8;font-size:11px}',
+    '.fsel{flex:1;min-width:0;max-width:100%;background:#1f2b38;color:#e6edf3;border:1px solid #2f3d4c;border-radius:4px;padding:3px 4px;font-size:11px;cursor:pointer}',
+    '.fsel.on{border-color:#6e7bf2;box-shadow:0 0 0 1px #6e7bf2}',
+    '.fsel option{background:#16202b;color:#e6edf3}',
+    '.fclear{cursor:pointer;color:#8fa3b8;padding:0 4px;font-size:12px}',
+    '.fclear:hover{color:#e6edf3}',
     '.status{padding:8px 10px;color:#8fa3b8}',
     '.foot{padding:4px 10px 6px;color:#6b7d90;font-size:11px;border-top:1px solid #2f3d4c}',
     '.toasts{position:fixed;right:16px;bottom:calc(24px + 60vh + 12px);display:flex;flex-direction:column;gap:6px;width:380px;z-index:2147483647}',
@@ -471,11 +483,12 @@
     '.t-canal{border-left-color:#e5534b}.t-pausa{border-left-color:#d29922}.t-habilidad{border-left-color:#6e7bf2}.t-info{border-left-color:#8fa3b8}'
   ].join('\n');
 
+  // filter: 'chips' = um botão por grupo (poucos grupos); 'select' = lista suspensa (muitos grupos, nomes longos)
   var SECTIONS = [
     { kind: 'canal', title: 'En Listo con canal desconectado', pill: true },
-    { kind: 'pausa', title: 'En pausa', pill: true },
+    { kind: 'pausa', title: 'En pausa', pill: true, filter: 'chips' },
     { kind: 'historial', title: 'Pausas finalizadas hoy', pill: false },
-    { kind: 'habilidad', title: 'Con habilidades inactivas', pill: true }
+    { kind: 'habilidad', title: 'Con habilidades inactivas', pill: true, filter: 'select' }
   ];
 
   function el(tag, cls, text) {
@@ -534,6 +547,7 @@
     els.body.appendChild(els.status);
     els.lists = {};
     els.secHeads = {};
+    els.filters = {};
     SECTIONS.forEach(function (s) {
       var h = el('div', 'sec-h');
       var arrow = el('span', 'arrow');
@@ -545,7 +559,13 @@
       });
       els.secHeads[s.kind] = { head: h, arrow: arrow, cnt: cnt };
       els.lists[s.kind] = list;
-      els.body.appendChild(h); els.body.appendChild(list);
+      els.body.appendChild(h);
+      if (s.filter) {
+        // barra fixa entre o título e a lista: só é refeita quando os grupos ou os números mudam
+        els.filters[s.kind] = { bar: el('div', 'filters none'), mode: s.filter, sig: null };
+        els.body.appendChild(els.filters[s.kind].bar);
+      }
+      els.body.appendChild(list);
       applySection(s.kind);
     });
     els.foot = el('div', 'foot', '');
@@ -606,6 +626,76 @@
     var closed = !!mem.ui['closed_' + kind];
     els.secHeads[kind].arrow.textContent = closed ? '▸' : '▾';
     els.lists[kind].style.display = closed ? 'none' : '';
+    if (els.filters[kind]) els.filters[kind].bar.style.display = closed ? 'none' : '';
+  }
+
+  // ---------- filtros (En pausa: por tipo de pausa; habilidades: por habilidade) ----------
+  // Cada linha traz em it.groups os grupos a que pertence. O filtro escolhido fica guardado em
+  // ui.filtro_{kind} e só muda a lista: avisos, sons e totais do cabeçalho continuam com todos.
+  function filterRows(kind, items) {
+    var f = els.filters[kind];
+    if (!f) return items;
+    var counts = {}, order = [], emojiOf = {};
+    items.forEach(function (it) {
+      (it.groups || []).forEach(function (g) {
+        if (!(g in counts)) { counts[g] = 0; order.push(g); emojiOf[g] = it.groupEmoji || ''; }
+        counts[g]++;
+      });
+    });
+    order.sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b, 'es'); });
+    var sel = mem.ui['filtro_' + kind] || null;
+    if (sel && !(sel in counts)) { counts[sel] = 0; order.push(sel); }   // ninguém nesse grupo agora: o filtro continua visível para poder tirá-lo
+    updateFilterBar(kind, order, counts, emojiOf, sel, items.length);
+    return sel ? items.filter(function (it) { return (it.groups || []).indexOf(sel) >= 0; }) : items;
+  }
+
+  function setFilter(kind, value) {
+    if (value) mem.ui['filtro_' + kind] = value; else delete mem.ui['filtro_' + kind];
+    saveUi();
+    safeTick();
+  }
+
+  function updateFilterBar(kind, order, counts, emojiOf, sel, total) {
+    var f = els.filters[kind];
+    var sig = JSON.stringify([order, order.map(function (g) { return counts[g]; }), sel, total]);
+    if (f.sig === sig) return;
+    f.sig = sig;
+    var bar = f.bar;
+    bar.textContent = '';
+    bar.classList.toggle('none', order.length < 2 && !sel);   // um grupo só: filtrar não ajuda
+    if (f.mode === 'chips') {
+      var all = el('span', 'chip' + (sel ? '' : ' on'), 'Todas · ' + total);
+      all.title = 'Mostrar todas las pausas';
+      all.addEventListener('click', function () { setFilter(kind, null); });
+      bar.appendChild(all);
+      order.forEach(function (g) {
+        var c = el('span', 'chip' + (g === sel ? ' on' : '') + (counts[g] ? '' : ' zero-g'), (emojiOf[g] ? emojiOf[g] + ' ' : '') + g + ' · ' + counts[g]);
+        c.title = g === sel ? 'Quitar el filtro' : 'Mostrar solo: ' + g;
+        c.addEventListener('click', function () { setFilter(kind, g === sel ? null : g); });
+        bar.appendChild(c);
+      });
+    } else {
+      bar.appendChild(el('span', 'flabel', 'Filtrar:'));
+      var s = el('select', 'fsel' + (sel ? ' on' : ''));
+      var o0 = el('option', null, 'Todas las habilidades (' + total + ' técnicos)');
+      o0.value = '';
+      s.appendChild(o0);
+      order.forEach(function (g) {
+        var o = el('option', null, g + ' (' + counts[g] + ')');
+        o.value = g;
+        if (g === sel) o.selected = true;
+        s.appendChild(o);
+      });
+      s.title = sel ? 'Solo técnicos con «' + sel + '» inactiva' : 'Mostrar solo los técnicos con una habilidad concreta inactiva';
+      s.addEventListener('change', function () { setFilter(kind, s.value || null); });
+      bar.appendChild(s);
+      if (sel) {
+        var x = el('span', 'fclear', '✕');
+        x.title = 'Quitar el filtro';
+        x.addEventListener('click', function () { setFilter(kind, null); });
+        bar.appendChild(x);
+      }
+    }
   }
 
   function render(snap) {
@@ -619,6 +709,7 @@
         var reason = reasonName(p.rid), st = pauseStyle(reason);
         return {
           key: 'p|' + p.id + '|' + p.key, emoji: st.emoji, anim: st.anim, name: p.name, detail: reason, time: fmtElapsed(now - p.since),
+          groups: [reason], groupEmoji: st.emoji,
           tip: 'En pausa desde las ' + fmtClock(p.since) + (p.restartedAt ? ' (Five9 reinició el contador a las ' + fmtClock(p.restartedAt) + ')' : '') + reasonOrigNote(p.rid)
         };
       }),
@@ -632,22 +723,26 @@
         };
       }),
       habilidad: snap.skills.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (s) {
-        return { key: 's|' + s.id + '|' + s.key, emoji: '🧩', name: s.name, detail: s.skills.length + ' inactiva(s): ' + s.skills.join(', '), tip: s.skills.join('\n') };
+        var names = s.skills.map(String).filter(function (n, i, a) { return a.indexOf(n) === i; });
+        return { key: 's|' + s.id + '|' + s.key, emoji: '🧩', name: s.name, detail: s.skills.length + ' inactiva(s): ' + s.skills.join(', '), tip: s.skills.join('\n'), groups: names };
       })
     };
     SECTIONS.forEach(function (s) {
       var list = els.lists[s.kind];
-      var items = rows[s.kind];
-      var countClass = items.length ? 'p-' + s.kind : 'zero';
-      if (els.pills[s.kind]) {
-        els.pills[s.kind].textContent = String(items.length);
+      var allItems = rows[s.kind];
+      var items = filterRows(s.kind, allItems);
+      var filtered = items !== allItems;
+      var countClass = allItems.length ? 'p-' + s.kind : 'zero';
+      if (els.pills[s.kind]) {                   // o cabeçalho sempre mostra o total, sem filtro
+        els.pills[s.kind].textContent = String(allItems.length);
         els.pills[s.kind].className = 'pill ' + countClass;
       }
-      var total = s.kind === 'historial' ? mem.history.length : items.length;
-      els.secHeads[s.kind].cnt.textContent = String(total);
+      var total = s.kind === 'historial' ? mem.history.length : allItems.length;
+      els.secHeads[s.kind].cnt.textContent = filtered ? items.length + ' de ' + total : String(total);
       els.secHeads[s.kind].cnt.className = 'cnt ' + (total ? 'p-' + s.kind : 'zero');
+      els.secHeads[s.kind].cnt.title = filtered ? 'Filtro activo: ' + mem.ui['filtro_' + s.kind] : '';
       list.textContent = '';
-      if (!items.length) { list.appendChild(el('div', 'empty', 'Ninguno')); return; }
+      if (!items.length) { list.appendChild(el('div', 'empty', filtered ? 'Ningún técnico con este filtro ahora' : 'Ninguno')); return; }
       items.forEach(function (it) {
         var r = el('div', 'row r-' + s.kind + (mem.seen[it.key] ? ' seen' : ''));
         if (it.emoji) r.appendChild(el('span', 'emo' + (it.anim ? ' a-' + it.anim : ''), it.emoji));
@@ -810,7 +905,7 @@
   }
 
   function status() {
-    return { version: VERSION, audio: audioCtx ? audioCtx.state : 'none', mute: !!mem.ui.mute, anim: !mem.ui.noAnim, min: !!mem.ui.min, float: floatWin ? (floatIsPip ? 'flotante' : 'aparte') : null, floatWanted: !!mem.ui.floatWanted, baseline: mem.baseline, history: mem.history.length };
+    return { version: VERSION, audio: audioCtx ? audioCtx.state : 'none', mute: !!mem.ui.mute, anim: !mem.ui.noAnim, min: !!mem.ui.min, float: floatWin ? (floatIsPip ? 'flotante' : 'aparte') : null, floatWanted: !!mem.ui.floatWanted, baseline: mem.baseline, history: mem.history.length, filtros: { pausa: mem.ui.filtro_pausa || null, habilidad: mem.ui.filtro_habilidad || null } };
   }
 
   // Demostración (para probar animación y sonido sin esperar a un técnico): __vigiaFive9.demo('WC')

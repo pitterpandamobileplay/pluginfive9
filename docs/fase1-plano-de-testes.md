@@ -1,6 +1,6 @@
 # Vigía Five9, fase 1: plano de testes
 
-Versão da extensão: **0.4.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
+Versão da extensão: **0.5.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
 
 **Como preencher:** marque ✅ quando passar e ❌ quando falhar, e anote em **Observação** o que viu. Para os testes de canais, pausas e habilidades, combine antes com **um técnico de teste** que possa mudar de estado quando você pedir.
 
@@ -26,6 +26,10 @@ Versão da extensão: **0.4.0**. Como instalar: [extensao/LEIAME.md](../extensao
 | B5 | Tudo em espanhol | Olhar seções, botões (passar o mouse), avisos e rodapé | Nenhum texto em português ou inglês. Pausas cadastradas em inglês aparecem traduzidas (Meal → Comida, Not Ready → No listo) | | |
 | B6 | Nome original da pausa | Passar o mouse sobre uma pausa "Comida" | A dica mostra `en Five9: "Meal"` | | |
 | B7 | Escolhas guardadas | Minimizar, desligar ✨ e 🔔, apertar F5 | O painel volta minimizado, sem animações e sem som | | |
+| B8 | Filtrar pausas | Abrir "En pausa" e clicar numa pausa da fileira de botões (ex.: 🍔 Comida) | Só aparecem técnicos nessa pausa; o total da seção mostra "N de M"; o número do cabeçalho continua com o total. Clicar de novo, ou em "Todas", volta a mostrar todos | | |
+| B9 | Filtrar habilidades | Abrir "Con habilidades inactivas" e escolher uma habilidade em "Filtrar:" | Só aparecem técnicos com essa habilidade inativa, e a escolha não se perde sozinha com as atualizações. O ✕ tira o filtro | | |
+| B10 | Filtro com pausa vazia | Filtrar por uma pausa e esperar o último técnico sair dela | O botão continua com "· 0" e a lista diz "Ningún técnico con este filtro ahora" | | |
+| B11 | Avisos com filtro | Com o filtro em Comida, um técnico entra em WC | O aviso, a animação e o som do WC aparecem normalmente | | |
 
 ## C. Canais
 | # | Teste | Como fazer | Esperado | ✅/❌ | Observação |

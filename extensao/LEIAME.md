@@ -48,6 +48,11 @@ A volta para Listo ganha 🎉 **"¡De vuelta!"**, sem som. Canal desconectado mo
   - Na **janela própria**, a janela também encolhe até ficar só a barra. Ao restaurar, volta ao tamanho de antes.
   - Minimizado, não aparece a animação grande: o técnico e o emoji **piscam na barra**, no lugar do título, por alguns segundos.
 - Clique no nome de uma seção para recolhê-la. O total continua visível ao lado do nome.
+- **Filtrar "En pausa" por tipo de pausa:** com a seção aberta, aparece uma fileira de botões com cada pausa e quantos técnicos estão nela (Todas · 20 | 🔍 Gestión de Evidencias · 6 | 🍔 Comida · 5…). Clique numa pausa para ver só ela; clique de novo, ou em **Todas**, para tirar o filtro.
+- **Filtrar "Con habilidades inactivas" por habilidade:** escolha a habilidade na lista **Filtrar:**. Cada uma mostra quantos técnicos a têm inativa. Aparecem só esses técnicos; o **✕** tira o filtro.
+- Com filtro ativo, o total da seção mostra, por exemplo, **"6 de 20"**. Os totais do cabeçalho, os avisos e os sons continuam valendo para **todos** os técnicos, com ou sem filtro.
+- O filtro fica guardado. Se ninguém estiver na pausa escolhida, o botão dela continua visível com **0** e a lista diz "Ningún técnico con este filtro ahora".
+- Os filtros só aparecem quando há pelo menos dois grupos diferentes.
 - Clique num técnico para marcá-lo como visto (a linha fica apagada). A marcação vale só para quem clicou.
 - **✨ / 💤:** liga ou desliga as animações. Desligadas, os emojis ficam parados e a animação grande não aparece; os avisos e o som continuam.
 - **🔔 / 🔕:** liga ou desliga o som. O navegador só toca som depois do primeiro clique na página do Five9.
@@ -58,7 +63,7 @@ A volta para Listo ganha 🎉 **"¡De vuelta!"**, sem som. Canal desconectado mo
   - **↩** volta o painel para a página. Fechar a janela tem o mesmo efeito.
 - **Se a página do Five9 recarregar**, a janela própria fecha. O painel volta no canto da página com o aviso **"Reabrir ventana"** e o botão ⧉ piscando em azul; um clique reabre. O navegador não deixa reabrir sozinho, sem um clique.
 
-As escolhas (minimizado, som, animações, seções recolhidas, tamanho da janela) ficam guardadas neste navegador. O histórico de pausas também fica neste computador, para este coordenador, durante o dia. Ele só registra pausas que terminaram enquanto a tela de supervisão estava aberta.
+As escolhas (minimizado, som, animações, seções recolhidas, filtros, tamanho da janela) ficam guardadas neste navegador. O histórico de pausas também fica neste computador, para este coordenador, durante o dia. Ele só registra pausas que terminaram enquanto a tela de supervisão estava aberta.
 
 **Ver a animação sem esperar um técnico:** abra o console do navegador (F12) na tela do Five9 e digite `__vigiaFive9.demo('WC')`. Funciona com o nome de qualquer pausa, por exemplo `demo('Comida')`, e com `demo('Listo')`. Aparece como "tecnico.demo · … (demostración)" e não muda nada no Five9.
 

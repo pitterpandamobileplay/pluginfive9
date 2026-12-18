@@ -2,6 +2,14 @@
 
 Versões da extensão Vigía Five9 (`extensao/`).
 
+## [0.5.0] - 2026-12-18
+### Adicionado
+- **Filtro por tipo de pausa** na seção "En pausa": uma fileira de botões com cada pausa e quantos técnicos estão nela (Todas · 20 | 🔍 Gestión de Evidencias · 6 | 🍔 Comida · 5…). Um clique mostra só aquela pausa; outro clique, ou "Todas", tira o filtro.
+- **Filtro por habilidade** na seção "Con habilidades inactivas": lista suspensa com cada habilidade e quantos técnicos a têm inativa. Mostra só esses técnicos; o ✕ tira o filtro.
+- Com filtro ativo, o total da seção mostra "6 de 20". Os totais do cabeçalho, os avisos e os sons continuam considerando todos os técnicos.
+- O filtro escolhido fica guardado no navegador. Se ninguém estiver no grupo escolhido, o botão continua visível com 0, para poder tirar o filtro.
+- `__vigiaFive9.status()` mostra os filtros ativos.
+
 ## [0.4.0] - 2026-12-18
 ### Adicionado
 - **Minimizar** com o botão — / ▢, além do clique no título.

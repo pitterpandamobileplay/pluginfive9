@@ -9,6 +9,7 @@ Painel, avisos e som na tela de cada coordenador. **Não altera nada no Five9.**
 - [x] Janela própria: flutuante sobre todas as janelas no Edge, Chrome, Opera e Brave; janela comum no Firefox
 - [x] "Reabrir ventana" depois de recarregar a página
 - [x] Minimizar, interface toda em espanhol e animações por tipo de pausa (0.4.0)
+- [x] Filtros por tipo de pausa e por habilidade (0.5.0)
 - [ ] **Executar o [plano de testes](fase1-plano-de-testes.md) com os coordenadores**
 - [ ] Definir a forma de distribuição: modo desenvolvedor, política da TI ou loja privada
 

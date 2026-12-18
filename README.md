@@ -29,6 +29,7 @@ A interface do painel é **toda em espanhol**, como o Five9. Entre parênteses, 
 - 🟣 **Com habilidades inativas** ("Con habilidades inactivas"): técnicos logados com filas desativadas.
 - **Animações:** ao entrar ou trocar de pausa, aparece uma animação grande com o técnico e uma frase. O WC tem 💩 pulando com "¡Al baño!" e som de "plop"; a volta para Listo tem 🎉 "¡De vuelta!". O botão ✨ desliga as animações.
 - **Minimizar (—):** fica só a barra com os totais; os avisos novos piscam nela.
+- **Filtros:** "En pausa" filtra por tipo de pausa (botões com o total de cada uma) e "Con habilidades inactivas" filtra por habilidade (lista suspensa). Os avisos continuam valendo para todos os técnicos.
 - **Janela própria (⧉):** no Edge, Chrome, Opera e Brave, o painel pode ficar numa **janela flutuante sobre todas as janelas**. No Firefox, abre uma janela separada comum. Minimizada, a janela encolhe até a barra.
 
 Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
@@ -86,4 +87,4 @@ Veja [ferramentas/README.md](ferramentas/README.md) e [docs/arquitetura.md](docs
 O checklist da fase 1 está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só começa depois que a fase 1 for validada pelos coordenadores.
 
 ## Versão atual
-**0.4.0.** Veja o [CHANGELOG](CHANGELOG.md).
+**0.5.0.** Veja o [CHANGELOG](CHANGELOG.md).

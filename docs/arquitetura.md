@@ -81,6 +81,15 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
   | — / ▢ | `b-min` | minimiza ou restaura (`ui.min`); clicar no título faz o mesmo |
   | ⧉ / ↩ | `b-float` | abre ou fecha a janela própria |
 
+### Filtros
+- As seções com `filter` em `SECTIONS` têm uma barra fixa (`.filters`) entre o título e a lista:
+  - **En pausa** (`chips`): um botão por tipo de pausa, agrupado pelo nome em espanhol. Motivos diferentes com o mesmo nome no Five9 (por exemplo, dois "Meal") viram um grupo só.
+  - **Con habilidades inactivas** (`select`): lista suspensa por nome de habilidade.
+- Cada linha traz em `groups` os grupos a que pertence. `filterRows()` conta os grupos, ordena do maior para o menor e devolve só as linhas do grupo escolhido.
+- `updateFilterBar()` só refaz a barra quando a assinatura (grupos, números, escolha) muda. Assim a lista suspensa não fecha sozinha a cada leitura de 3 s.
+- A escolha fica em `ui.filtro_pausa` e `ui.filtro_habilidad`. Ela afeta só a lista e o total da seção ("6 de 20"). As pílulas do cabeçalho, os avisos, as animações e os sons usam sempre todos os técnicos.
+- A barra some quando há menos de dois grupos e nenhum filtro escolhido.
+
 ### Minimizar
 - A classe `.min` esconde o corpo e deixa só a barra com os totais.
 - Na janela própria, `fitFloatWindow()` redimensiona a janela (`resizeTo`) para a altura da barra mais a moldura. Ao restaurar, volta para `ui.floatH`. A altura minimizada nunca é gravada como tamanho da janela.
@@ -113,7 +122,7 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 ## Armazenamento local
 | Chave em `localStorage` | Conteúdo |
 |---|---|
-| `vigiaFive9.ui.v1` | preferências: minimizado, animações, seções recolhidas, mudo, tamanho e estado da janela própria |
+| `vigiaFive9.ui.v1` | preferências: minimizado, animações, seções recolhidas, filtros, mudo, tamanho e estado da janela própria |
 | `vigiaFive9.hist.{supervisorId}.{AAAA-MM-DD}` | pausas encerradas do dia, até 1000. Dias anteriores são apagados |
 | `vigiaFive9.forcePopup` | `1` força a janela comum em vez da flutuante. Serve para testes |
 
@@ -135,7 +144,7 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 ## Diagnóstico
 No console do navegador (F12), na aba da tela de supervisão:
 ```js
-__vigiaFive9.status()      // versão, áudio, animações, minimizado, janela própria, histórico…
+__vigiaFive9.status()      // versão, áudio, animações, minimizado, janela própria, histórico, filtros…
 __vigiaFive9.demo('WC')    // mostra aviso, animação e som de uma pausa ("tecnico.demo"); demo('Listo') mostra 🎉
 __vigiaFive9.stop()        // desliga o Vigía nesta aba (até recarregar)
 ```
