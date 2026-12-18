@@ -1,31 +1,34 @@
 /*
- * Vigia Five9 — fase 1 (somente leitura).
+ * Vigía Five9 — fase 1 (solo lectura). Interfaz siempre en español.
  * Roda dentro da página "Supervisor de Escritorio Plus", na sessão do coordenador logado, e avisa:
  *   1. técnicos em Listo com algum canal desligado;
- *   2. técnicos que entram, trocam ou saem de pausa (com som e com o tempo que ficaram em cada pausa);
+ *   2. técnicos que entram, trocam ou saem de pausa (com som, animação e o tempo de cada pausa);
  *   3. técnicos logados com habilidades inativas.
- * O painel pode ser destacado numa janela própria:
+ * O painel pode ser minimizado e destacado numa janela própria:
  *   - Chrome, Edge, Opera, Brave: janela flutuante que fica sobre todas as janelas (Document Picture-in-Picture);
  *   - outros navegadores (ex.: Firefox): janela comum separada (pop-up).
  * Nada é alterado no Five9: a única chamada de rede é a leitura dos nomes dos motivos de pausa.
  */
 (function () {
   'use strict';
-  var VERSION = '0.3.1';
+  var VERSION = '0.4.0';
   if (window.__vigiaFive9) {
     if (window.__vigiaFive9.version === VERSION) return;
     if (typeof window.__vigiaFive9.stop === 'function') window.__vigiaFive9.stop();
   }
 
   var CFG = {
-    pollMs: 3000,              // a cada quanto tempo lê o estado em memória
+    pollMs: 3000,              // intervalo de leitura do estado em memória
     channelGraceMs: 15000,     // tempo em Listo com canal desligado antes de avisar
-    toastMs: 15000,            // duração de cada aviso flutuante
+    toastMs: 15000,            // duração de cada aviso
     soundGapMs: 1500,          // intervalo mínimo entre dois sons
     reasonRefreshMs: 30 * 60 * 1000,
-    historyMax: 1000,          // pausas encerradas guardadas por dia
-    historyShow: 150,          // quantas aparecem na lista
+    historyMax: 1000,
+    historyShow: 150,
     floatSize: { width: 420, height: 560 },
+    burstMs: 2600,             // duração de cada animação grande
+    burstQueueMax: 4,          // animações em espera (as mais antigas são descartadas)
+    tickerMs: 8000,            // tempo do aviso na barra quando minimizado
     monitoredChannels: ['CALL', 'VOICE_MAIL', 'CHAT', 'EMAIL']
   };
   var CH_LABEL = { CALL: 'Voz', VOICE_MAIL: 'Correo de voz', CHAT: 'Chat', EMAIL: 'Correo electrónico' };
@@ -34,9 +37,42 @@
   var LS_HIST = 'vigiaFive9.hist.';
   var FLOAT_NAME = 'vigiaFive9';
 
+  // Emoji, animação, frase e "confete" por motivo de pausa (comparação pelo nome do motivo).
+  var PAUSE_STYLES = [
+    { re: /\bwc\b|ba[ñn]o|aseo|toilet/i, emoji: '💩', anim: 'bounce', msg: '¡Al baño!', parts: ['💩', '💨', '🧻'], sound: 'plop' },
+    { re: /meal|comida|almuerzo|lunch|cena|desayuno/i, emoji: '🍔', anim: 'wiggle', msg: '¡A comer!', parts: ['🍔', '🍟', '🥤'] },
+    { re: /break|descanso|caf[eé]/i, emoji: '☕', anim: 'float', msg: 'Un cafecito', parts: ['☕', '🍪'] },
+    { re: /pausa activa/i, emoji: '🧘', anim: 'float', msg: 'Pausa activa', parts: ['🧘', '✨'] },
+    { re: /reuni[oó]n|meeting/i, emoji: '👥', anim: 'pulse', msg: 'De reunión', parts: ['💬', '📋'] },
+    { re: /cita/i, emoji: '📅', anim: 'wiggle', msg: 'Cita programada', parts: ['📅', '⏰'] },
+    { re: /evidencia/i, emoji: '🔍', anim: 'wiggle', msg: 'Buscando evidencias', parts: ['🔍', '📂', '🧾'] },
+    { re: /supervisi[oó]n/i, emoji: '🕵️', anim: 'float', msg: 'En supervisión', parts: ['🕵️', '👀'] },
+    { re: /sistema/i, emoji: '💻', anim: 'shake', msg: 'Problemas de sistemas', parts: ['💻', '⚙️', '🔧'] },
+    { re: /ticket/i, emoji: '🎫', anim: 'wiggle', msg: 'Revisando tickets', parts: ['🎫', '📝'] },
+    { re: /buz[oó]n/i, emoji: '📬', anim: 'wiggle', msg: 'Gestionando buzones', parts: ['📬', '✉️'] },
+    { re: /training|formaci[oó]n/i, emoji: '🎓', anim: 'bounce', msg: 'En formación', parts: ['🎓', '📚'] },
+    { re: /interacciones/i, emoji: '✅', anim: 'pulse', msg: 'Interacciones completas', parts: ['✅'] },
+    { re: /follow|seguimiento/i, emoji: '📞', anim: 'wiggle', msg: 'Seguimiento', parts: ['📞'] },
+    { re: /e-?mail|correo/i, emoji: '📧', anim: 'wiggle', msg: 'Correo', parts: ['📧'] },
+    { re: /fax/i, emoji: '📠', anim: 'shake', msg: 'Fax', parts: ['📠'] },
+    { re: /split|partido/i, emoji: '✂️', anim: 'wiggle', msg: 'Turno partido', parts: ['✂️', '⏰'] },
+    { re: /shift|turno/i, emoji: '🏁', anim: 'wiggle', msg: 'Fin de turno', parts: ['🏁', '👋'] }
+  ];
+  var DEFAULT_PAUSE_STYLE = { emoji: '⏸️', anim: 'pulse', msg: null, parts: ['⏸️'] };
+
+  // Motivos que o Five9 traz em inglês (padrões do sistema): mostrados em espanhol. O nome original
+  // continua na dica da linha, para conferir com a grade do Five9.
+  var REASON_ES = {
+    'not ready': 'No listo', 'break': 'Descanso', 'meal': 'Comida', 'training': 'Formación',
+    'follow-up work': 'Trabajo de seguimiento', 'email': 'Correo electrónico', 'end shift': 'Fin de turno',
+    'split shift': 'Turno partido', 'logout': 'Desconexión', 'system': 'Sistema', 'forced': 'Forzado',
+    'task completion': 'Tarea completada', 'text': 'Texto'
+  };
+
   var mem = {
     baseline: false,
-    reasonNames: {},
+    reasonNames: {},        // id -> nome em espanhol
+    reasonOrig: {},         // id -> nome como está no Five9
     reasonsReady: false,
     reasonsLoadedAt: 0,
     channelFirstSeen: {},   // agentId -> { key, at }
@@ -55,6 +91,7 @@
   var timer = null, timerWin = null, debounceT = null;
   var subscribed = null;
   var audioCtx = null, lastSoundAt = 0;
+  var burstQueue = [], burstBusy = false, burstT = null, tickerT = null;
   var host, shadow, els = {};
 
   // ---------- utilidades ----------
@@ -69,10 +106,14 @@
     var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
     return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(r).padStart(2, '0');
   }
-  function fmtClock(ts) { return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+  function fmtClock(ts) { return new Date(ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }); }
   function today() {
     var d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function pauseStyle(reason) {
+    for (var i = 0; i < PAUSE_STYLES.length; i++) { if (PAUSE_STYLES[i].re.test(reason || '')) return PAUSE_STYLES[i]; }
+    return DEFAULT_PAUSE_STYLE;
   }
 
   // ---------- leitura do Five9 ----------
@@ -97,7 +138,11 @@
     fetch('/supsvcs/rs/svc/orgs/' + C.TenantId + '/reason_codes', { headers: { Accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : []; })
       .then(function (list) {
-        (list || []).forEach(function (rc) { mem.reasonNames[String(rc.id)] = rc.name; });
+        (list || []).forEach(function (rc) {
+          var name = String(rc.name || '').trim();
+          mem.reasonOrig[String(rc.id)] = name;
+          mem.reasonNames[String(rc.id)] = REASON_ES[name.toLowerCase()] || name;
+        });
         mem.reasonsReady = true;
       })
       .catch(function () { mem.reasonsLoadedAt = 0; mem.reasonsReady = true; });
@@ -106,6 +151,11 @@
   function reasonName(id) {
     if (!id || id === '0') return 'No listo';
     return mem.reasonNames[id] || ('Motivo ' + id);
+  }
+
+  function reasonOrigNote(id) {
+    var orig = mem.reasonOrig[id];
+    return orig && orig !== reasonName(id) ? ' · en Five9: "' + orig + '"' : '';
   }
 
   function readSnapshot(f) {
@@ -139,7 +189,7 @@
           var key = missing.slice().sort().join(',');
           var first = mem.channelFirstSeen[id];
           if (!first || first.key !== key) {
-            // momento real da última mudança de canais, segundo o Five9; sem ele, quando o Vigia percebeu
+            // momento real da última mudança de canais, segundo o Five9; sem ele, quando o Vigía percebeu
             first = mem.channelFirstSeen[id] = { key: key, at: Math.min(pres.changeTimestamp || now, now) };
           }
           if (now - first.at >= CFG.channelGraceMs) {
@@ -199,13 +249,15 @@
 
   // ---------- avisos (só em mudanças, depois da primeira leitura) ----------
   function raiseEvents(snap) {
-    var pauseSound = false;
+    var sound = null;
     var now = snap.at;
 
     snap.channels.forEach(function (c) {
       if (mem.channelAlerted[c.id] === c.key) return;
       mem.channelAlerted[c.id] = c.key;
-      toast('canal', c.name + ' está em Listo sem: ' + c.missing.map(label).join(', '));
+      var chs = c.missing.map(label).join(', ');
+      toast('canal', '🔌 ' + c.name + ' está en Listo sin: ' + chs);
+      if (mem.baseline) { burst('🔌', c.name + ' · sin ' + chs, ['⚡', '🔌']); ticker('🔌 ' + c.name); }
     });
 
     if (mem.baseline) {
@@ -215,20 +267,28 @@
           if (cur.kind === 'pause' && cur.rid === prev.rid && cur.since === prev.since) return;
           var end = cur.kind === 'pause' ? cur.since : cur.at;
           if (!(end > prev.since) || end > now) end = now;
-          var dur = end - prev.since;
-          var h = { id: id, name: prev.name, rid: prev.rid, start: prev.since, end: end, nk: cur.kind, nrid: cur.rid || null };
-          addHistory(h);
+          var dur = fmtElapsed(end - prev.since);
+          var was = reasonName(prev.rid);
+          addHistory({ id: id, name: prev.name, rid: prev.rid, start: prev.since, end: end, nk: cur.kind, nrid: cur.rid || null });
           if (cur.kind === 'pause') {
-            toast('pausa', cur.name + ' mudou de pausa: ' + reasonName(prev.rid) + ' (' + fmtElapsed(dur) + ') → ' + reasonName(cur.rid));
-            pauseSound = true;
+            var reason = reasonName(cur.rid), st = pauseStyle(reason);
+            toast('pausa', st.emoji + ' ' + cur.name + ' cambió de pausa: ' + was + ' (' + dur + ') → ' + reason);
+            burst(st.emoji, cur.name + ' · ' + (st.msg || reason), st.parts);
+            ticker(st.emoji + ' ' + cur.name);
+            sound = sound || st.sound || 'chime';
           } else if (cur.kind === 'ready') {
-            toast('info', cur.name + ' voltou para Listo depois de ' + fmtElapsed(dur) + ' em ' + reasonName(prev.rid));
+            toast('info', '🎉 ' + cur.name + ' volvió a Listo después de ' + dur + ' en ' + was);
+            burst('🎉', cur.name + ' · ¡De vuelta!', ['🎉', '🎊', '✨']);
+            ticker('🎉 ' + cur.name);
           } else {
-            toast('info', prev.name + ' desconectou depois de ' + fmtElapsed(dur) + ' em ' + reasonName(prev.rid));
+            toast('info', '👋 ' + prev.name + ' se desconectó después de ' + dur + ' en ' + was);
           }
         } else if (cur.kind === 'pause') {
-          toast('pausa', cur.name + ' entrou em pausa: ' + reasonName(cur.rid));
-          pauseSound = true;
+          var r2 = reasonName(cur.rid), st2 = pauseStyle(r2);
+          toast('pausa', st2.emoji + ' ' + cur.name + ' entró en pausa: ' + r2);
+          burst(st2.emoji, cur.name + ' · ' + (st2.msg || r2), st2.parts);
+          ticker(st2.emoji + ' ' + cur.name);
+          sound = sound || st2.sound || 'chime';
         }
       });
     }
@@ -240,10 +300,10 @@
       if (!mem.baseline || before === s.key) return;
       var prevIds = before ? before.split(',') : [];
       var added = s.key.split(',').filter(function (k) { return prevIds.indexOf(k) < 0; });
-      if (added.length) toast('habilidade', s.name + ': habilidade(s) desativada(s) — ' + s.skills.join(', '));
+      if (added.length) toast('habilidad', '🧩 ' + s.name + ': habilidad(es) desactivada(s) — ' + s.skills.join(', '));
     });
 
-    if (pauseSound) chime();
+    if (sound) playSound(sound);
     if (mem.reasonsReady) mem.baseline = true;   // só começa a avisar quando já sabe os nomes das pausas
   }
 
@@ -258,43 +318,106 @@
     } catch (e) { /* sem som */ }
   }
 
-  function chime() {
+  function tone(t0, f0, f1, dur, vol) {
+    var osc = audioCtx.createOscillator();
+    var gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  }
+
+  function playSound(type, force) {
     if (mem.ui.mute) return;
     var now = Date.now();
-    if (now - lastSoundAt < CFG.soundGapMs) return;
+    if (!force && now - lastSoundAt < CFG.soundGapMs) return;
     lastSoundAt = now;
     ensureAudio();
     if (!audioCtx || audioCtx.state !== 'running') return;
-    [880, 660].forEach(function (freq, i) {
-      var t0 = audioCtx.currentTime + i * 0.2;
-      var osc = audioCtx.createOscillator();
-      var gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.exponentialRampToValueAtTime(0.3, t0 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.2);
-    });
+    var t = audioCtx.currentTime;
+    if (type === 'plop') {          // WC: "plop… plop"
+      tone(t, 900, 120, 0.24, 0.45);
+      tone(t + 0.3, 650, 90, 0.22, 0.35);
+    } else {                        // aviso padrão: dois tons
+      tone(t, 880, 880, 0.18, 0.3);
+      tone(t + 0.2, 660, 660, 0.18, 0.3);
+    }
+  }
+
+  // ---------- animações ----------
+  function burst(emoji, caption, parts) {
+    if (mem.ui.noAnim || !els.burst) return;
+    if (mem.ui.min) return;               // minimizado: não cabe; o aviso pisca na barra (ticker)
+    burstQueue.push({ emoji: emoji, caption: caption, parts: parts || [] });
+    if (burstQueue.length > CFG.burstQueueMax) burstQueue.splice(0, burstQueue.length - CFG.burstQueueMax);
+    if (!burstBusy) nextBurst();
+  }
+
+  function nextBurst() {
+    var b = burstQueue.shift();
+    var layer = els.burst;
+    layer.textContent = '';
+    if (!b) { burstBusy = false; return; }
+    burstBusy = true;
+    layer.appendChild(el('div', 'big', b.emoji));
+    layer.appendChild(el('div', 'cap', b.caption));
+    var parts = b.parts.length ? b.parts : [b.emoji];
+    for (var i = 0; i < 8; i++) {
+      var s = el('span', 'p', parts[i % parts.length]);
+      var ang = Math.PI * (0.12 + 0.76 * Math.random());          // leque para cima
+      var dist = 70 + Math.random() * 80;
+      s.style.setProperty('--dx', Math.round(Math.cos(ang) * dist) + 'px');
+      s.style.setProperty('--dy', Math.round(-Math.sin(ang) * dist) + 'px');
+      s.style.setProperty('--rot', Math.round(Math.random() * 360 - 180) + 'deg');
+      s.style.animationDelay = (150 + i * 70) + 'ms';
+      layer.appendChild(s);
+    }
+    var w = activeWin();
+    burstT = { win: w, id: w.setTimeout(nextBurst, CFG.burstMs) };
+  }
+
+  function resetBurst() {
+    if (burstT) { try { burstT.win.clearTimeout(burstT.id); } catch (e) { /* janela já fechada */ } burstT = null; }
+    burstQueue = []; burstBusy = false;
+    if (els.burst) els.burst.textContent = '';
+  }
+
+  function ticker(text) {
+    if (!els.ticker) return;
+    els.ticker.textContent = text;
+    els.ticker.classList.remove('show');
+    void els.ticker.offsetWidth;            // reinicia a animação
+    els.ticker.classList.add('show');
+    els.panel.classList.add('ticking');     // barra minimizada: o aviso ocupa o lugar do título
+    if (tickerT) clearTimeout(tickerT);
+    tickerT = setTimeout(function () { els.ticker.classList.remove('show'); els.panel.classList.remove('ticking'); }, CFG.tickerMs);
   }
 
   // ---------- interface ----------
   var CSS = [
     ':host{all:initial}',
-    '*{box-sizing:border-box;font-family:Segoe UI,Roboto,Arial,sans-serif}',
+    '*{box-sizing:border-box;font-family:Segoe UI,Roboto,Arial,"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif}',
     '.panel{position:fixed;right:16px;bottom:24px;width:380px;max-height:60vh;display:flex;flex-direction:column;background:#16202b;color:#e6edf3;border:1px solid #2f3d4c;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:12px;z-index:2147483646}',
     '.panel.min{width:auto;max-height:none}',
-    '.panel.float{position:static;width:100%;height:100vh;max-height:none;border:0;border-radius:0;box-shadow:none}',
+    '.panel.float{position:relative;right:auto;bottom:auto;width:100%;height:100vh;max-height:none;border:0;border-radius:0;box-shadow:none}',
     '.head{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#1f2b38;border-radius:8px 8px 0 0;cursor:pointer;user-select:none}',
     '.panel.min .head{border-radius:8px}',
     '.panel.float .head{border-radius:0}',
     '.title{font-weight:600;flex:1;white-space:nowrap}',
     '.sub{font-weight:400;color:#8fa3b8;margin-left:6px}',
+    '.panel.min .sub{display:none}',
+    '.ticker{display:none;min-width:0;max-width:230px;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ffd866;font-weight:600}',
+    '.panel.min .ticker.show{display:inline-block;animation:flash 1s ease-in-out 4}',
+    '.panel.min.ticking .title{display:none}',
+    '@keyframes flash{50%{opacity:.25}}',
     '.pill{min-width:22px;padding:1px 7px;border-radius:10px;text-align:center;font-weight:600}',
-    '.p-canal{background:#e5534b;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidade{background:#6e7bf2;color:#fff}.p-historico{background:#3d4b5c;color:#e6edf3}',
+    '.p-canal{background:#e5534b;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidad{background:#6e7bf2;color:#fff}.p-historial{background:#3d4b5c;color:#e6edf3}',
     '.zero{background:#2f3d4c;color:#8fa3b8}',
     '.hbtn{cursor:pointer;padding:2px 4px;font-size:14px;line-height:1;color:#c9d6e3;opacity:.85;border-radius:4px}',
     '.hbtn:hover{opacity:1;background:#2f3d4c}',
@@ -308,29 +431,51 @@
     '.sec-h{display:flex;align-items:center;gap:8px;padding:6px 10px;color:#c9d6e3;font-weight:600;cursor:pointer;user-select:none}',
     '.sec-h .arrow{width:10px;color:#8fa3b8}',
     '.sec-h .cnt{min-width:20px;padding:0 6px;border-radius:9px;text-align:center;font-size:11px}',
-    '.row{display:flex;gap:8px;align-items:baseline;padding:4px 10px 4px 28px;cursor:pointer;border-left:3px solid transparent}',
+    '.row{display:flex;gap:8px;align-items:baseline;padding:4px 10px 4px 24px;cursor:pointer;border-left:3px solid transparent}',
     '.row:hover{background:#1f2b38}',
     '.row.seen{opacity:.45}',
+    '.row .emo{display:inline-block;width:18px;text-align:center;font-size:13px}',
     '.row .n{font-weight:600;white-space:nowrap}',
     '.row .d{flex:1;color:#c9d6e3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.row .t{color:#8fa3b8;font-variant-numeric:tabular-nums;white-space:nowrap}',
-    '.r-canal{border-left-color:#e5534b}.r-pausa{border-left-color:#d29922}.r-habilidade{border-left-color:#6e7bf2}.r-historico{border-left-color:#8fa3b8}',
+    '.r-canal{border-left-color:#e5534b}.r-pausa{border-left-color:#d29922}.r-habilidad{border-left-color:#6e7bf2}.r-historial{border-left-color:#8fa3b8}',
+    '.a-bounce{animation:a-bounce 1.1s ease-in-out infinite}',
+    '.a-wiggle{animation:a-wiggle 1.6s ease-in-out infinite}',
+    '.a-pulse{animation:a-pulse 1.8s ease-in-out infinite}',
+    '.a-float{animation:a-float 2.4s ease-in-out infinite}',
+    '.a-shake{animation:a-shake 1.2s ease-in-out infinite}',
+    '@keyframes a-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}',
+    '@keyframes a-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}',
+    '@keyframes a-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.2)}}',
+    '@keyframes a-float{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-3px) rotate(4deg)}}',
+    '@keyframes a-shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-2px)}40%,80%{transform:translateX(2px)}}',
+    '.burst{position:absolute;left:0;right:0;bottom:0;height:260px;pointer-events:none;overflow:visible;z-index:5}',
+    '.panel.float .burst{top:36px;bottom:auto}',   // na janela própria os avisos ficam embaixo: animação no alto
+    '.burst .big{position:absolute;left:50%;bottom:80px;font-size:64px;line-height:1;transform:translateX(-50%);filter:drop-shadow(0 6px 12px rgba(0,0,0,.55));animation:big-in 2.6s ease-out forwards}',
+    '.burst .cap{position:absolute;left:50%;bottom:40px;transform:translateX(-50%);max-width:92%;overflow:hidden;text-overflow:ellipsis;background:rgba(31,43,56,.95);border:1px solid #2f3d4c;color:#fff;padding:5px 12px;border-radius:14px;font-size:13px;font-weight:600;white-space:nowrap;animation:cap-in 2.6s ease-out forwards}',
+    '.burst .p{position:absolute;left:50%;bottom:110px;font-size:22px;line-height:1;opacity:0;animation:particle 1.7s ease-out forwards}',
+    '@keyframes big-in{0%{transform:translateX(-50%) scale(0) rotate(-30deg);opacity:0}14%{transform:translateX(-50%) scale(1.3) rotate(12deg);opacity:1}24%{transform:translateX(-50%) scale(1) rotate(0)}34%{transform:translateX(-50%) translateY(-16px)}44%{transform:translateX(-50%) translateY(0)}54%{transform:translateX(-50%) translateY(-8px)}64%{transform:translateX(-50%) translateY(0)}84%{opacity:1}100%{transform:translateX(-50%) translateY(-40px);opacity:0}}',
+    '@keyframes cap-in{0%{opacity:0;transform:translateX(-50%) translateY(8px)}14%,80%{opacity:1;transform:translateX(-50%) translateY(0)}100%{opacity:0}}',
+    '@keyframes particle{0%{transform:translate(-50%,0) scale(.4);opacity:1}100%{transform:translate(calc(-50% + var(--dx)),var(--dy)) scale(1.1) rotate(var(--rot));opacity:0}}',
+    '.panel.still .emo,.panel.still .burst *{animation:none!important}',
+    '@media (prefers-reduced-motion:reduce){.row .emo{animation:none!important}}',
     '.empty{padding:2px 10px 6px 28px;color:#6b7d90}',
     '.status{padding:8px 10px;color:#8fa3b8}',
     '.foot{padding:4px 10px 6px;color:#6b7d90;font-size:11px;border-top:1px solid #2f3d4c}',
     '.toasts{position:fixed;right:16px;bottom:calc(24px + 60vh + 12px);display:flex;flex-direction:column;gap:6px;width:380px;z-index:2147483647}',
     '.panel.min ~ .toasts{bottom:72px}',
     '.panel.float ~ .toasts{left:8px;right:8px;bottom:8px;width:auto}',
+    '.panel.float.min ~ .toasts{display:none}',
     '.toast{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;background:#1f2b38;color:#e6edf3;border:1px solid #2f3d4c;border-left-width:4px;border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.4);font-size:12px}',
     '.toast .x{margin-left:auto;cursor:pointer;color:#8fa3b8}',
-    '.t-canal{border-left-color:#e5534b}.t-pausa{border-left-color:#d29922}.t-habilidade{border-left-color:#6e7bf2}.t-info{border-left-color:#8fa3b8}'
+    '.t-canal{border-left-color:#e5534b}.t-pausa{border-left-color:#d29922}.t-habilidad{border-left-color:#6e7bf2}.t-info{border-left-color:#8fa3b8}'
   ].join('\n');
 
   var SECTIONS = [
-    { kind: 'canal', title: 'Em Listo com canal desligado', pill: true },
-    { kind: 'pausa', title: 'Em pausa', pill: true },
-    { kind: 'historico', title: 'Pausas encerradas hoje', pill: false },
-    { kind: 'habilidade', title: 'Com habilidades inativas', pill: true }
+    { kind: 'canal', title: 'En Listo con canal desconectado', pill: true },
+    { kind: 'pausa', title: 'En pausa', pill: true },
+    { kind: 'historial', title: 'Pausas finalizadas hoy', pill: false },
+    { kind: 'habilidad', title: 'Con habilidades inactivas', pill: true }
   ];
 
   function el(tag, cls, text) {
@@ -340,8 +485,8 @@
     return e;
   }
 
-  function headButton(onClick) {
-    var b = el('span', 'hbtn');
+  function headButton(name, onClick) {
+    var b = el('span', 'hbtn b-' + name);
     b.addEventListener('click', function (ev) { ev.stopPropagation(); onClick(); });
     return b;
   }
@@ -353,34 +498,39 @@
     shadow = host.attachShadow({ mode: 'open' });
     var style = el('style'); style.textContent = CSS; shadow.appendChild(style);
 
-    els.panel = el('div', 'panel' + (mem.ui.min ? ' min' : ''));
-    var head = el('div', 'head');
-    els.title = el('span', 'title', 'Vigia Five9');
-    els.title.appendChild(el('span', 'sub', 'fase 1 · só avisa'));
+    els.panel = el('div', 'panel' + (mem.ui.min ? ' min' : '') + (mem.ui.noAnim ? ' still' : ''));
+    var head = els.head = el('div', 'head');
+    els.title = el('span', 'title', 'Vigía Five9');
+    els.title.appendChild(el('span', 'sub', 'fase 1 · solo avisa'));
     head.appendChild(els.title);
+    els.ticker = el('span', 'ticker');
+    head.appendChild(els.ticker);
     els.pills = {};
     SECTIONS.forEach(function (s) {
       if (!s.pill) return;
       var p = el('span', 'pill zero', '0'); p.title = s.title; els.pills[s.kind] = p; head.appendChild(p);
     });
-    els.soundBtn = headButton(function () { mem.ui.mute = !mem.ui.mute; saveUi(); ensureAudio(); updateButtons(); if (!mem.ui.mute) { lastSoundAt = 0; chime(); } });
-    els.floatBtn = headButton(function () { if (floatWin) closeFloat(); else openFloat(); });
-    head.appendChild(els.soundBtn);
-    head.appendChild(els.floatBtn);
-    head.addEventListener('click', function () {
-      mem.ui.min = !mem.ui.min; saveUi();
-      els.panel.classList.toggle('min', !!mem.ui.min);
+    els.animBtn = headButton('anim', function () {
+      mem.ui.noAnim = !mem.ui.noAnim; saveUi();
+      els.panel.classList.toggle('still', !!mem.ui.noAnim);
+      if (mem.ui.noAnim) resetBurst();
+      updateButtons();
     });
+    els.soundBtn = headButton('sound', function () { mem.ui.mute = !mem.ui.mute; saveUi(); ensureAudio(); updateButtons(); if (!mem.ui.mute) playSound('chime', true); });
+    els.minBtn = headButton('min', toggleMin);
+    els.floatBtn = headButton('float', function () { if (floatWin) closeFloat(); else openFloat(); });
+    [els.animBtn, els.soundBtn, els.minBtn, els.floatBtn].forEach(function (b) { head.appendChild(b); });
+    head.addEventListener('click', toggleMin);
     els.panel.appendChild(head);
 
     els.body = el('div', 'body');
     els.banner = el('div', 'banner');
-    els.banner.appendChild(el('span', null, 'A janela flutuante foi fechada porque a página recarregou.'));
-    var reopen = el('button', null, 'Reabrir janela');
+    els.banner.appendChild(el('span', null, 'La ventana flotante se cerró porque la página se recargó.'));
+    var reopen = el('button', null, 'Reabrir ventana');
     reopen.addEventListener('click', function (ev) { ev.stopPropagation(); openFloat(); });
     els.banner.appendChild(reopen);
     els.body.appendChild(els.banner);
-    els.status = el('div', 'status', 'Aguardando os dados do Five9…');
+    els.status = el('div', 'status', 'Esperando los datos de Five9…');
     els.body.appendChild(els.status);
     els.lists = {};
     els.secHeads = {};
@@ -401,6 +551,8 @@
     els.foot = el('div', 'foot', '');
     els.body.appendChild(els.foot);
     els.panel.appendChild(els.body);
+    els.burst = el('div', 'burst');
+    els.panel.appendChild(els.burst);
     shadow.appendChild(els.panel);
 
     els.toasts = el('div', 'toasts');
@@ -413,14 +565,41 @@
   }
 
   function updateButtons() {
+    els.animBtn.textContent = mem.ui.noAnim ? '💤' : '✨';
+    els.animBtn.title = mem.ui.noAnim ? 'Animaciones desactivadas: clic para activarlas' : 'Animaciones activadas: clic para desactivarlas';
     els.soundBtn.textContent = mem.ui.mute ? '🔕' : '🔔';
-    els.soundBtn.title = mem.ui.mute ? 'Som desligado — clique para ligar' : 'Som ligado (pausas) — clique para silenciar';
+    els.soundBtn.title = mem.ui.mute ? 'Sonido desactivado: clic para activarlo' : 'Sonido activado (pausas): clic para silenciar';
+    els.minBtn.textContent = mem.ui.min ? '▢' : '—';
+    els.minBtn.title = mem.ui.min ? 'Restaurar' : 'Minimizar';
     els.floatBtn.textContent = floatWin ? '↩' : '⧉';
-    els.floatBtn.title = floatWin ? 'Voltar o painel para a página'
-      : (supportsPip() ? 'Abrir numa janela flutuante, sobre todas as janelas' : 'Abrir numa janela separada');
+    els.floatBtn.title = floatWin ? 'Devolver el panel a la página'
+      : (supportsPip() ? 'Abrir en una ventana flotante, sobre todas las ventanas' : 'Abrir en una ventana aparte');
     var wantsReopen = !!mem.ui.floatWanted && !floatWin;
     els.floatBtn.classList.toggle('pulse', wantsReopen);
     els.banner.classList.toggle('show', wantsReopen);
+  }
+
+  function toggleMin() {
+    mem.ui.min = !mem.ui.min; saveUi();
+    els.panel.classList.toggle('min', !!mem.ui.min);
+    if (mem.ui.min) resetBurst();
+    updateButtons();
+    fitFloatWindow();
+  }
+
+  // Na janela própria, minimizar também encolhe a janela até ficar só a barra do título.
+  function fitFloatWindow() {
+    if (!floatWin) return;
+    try {
+      var w = floatWin;
+      var frame = Math.max(0, w.outerHeight - w.innerHeight);
+      if (mem.ui.min) {
+        var headH = Math.ceil(els.head.getBoundingClientRect().height) || 40;
+        w.resizeTo(w.outerWidth, headH + frame);
+      } else {
+        w.resizeTo(w.outerWidth, (mem.ui.floatH || CFG.floatSize.height) + frame);
+      }
+    } catch (e) { /* o navegador pode recusar o redimensionamento */ }
   }
 
   function applySection(kind) {
@@ -434,24 +613,26 @@
     var now = Date.now();
     var rows = {
       canal: snap.channels.map(function (c) {
-        return { key: 'c|' + c.id + '|' + c.key, name: c.name, detail: 'sem ' + c.missing.map(label).join(', ') + (c.onCall ? ' (em ligação)' : ''), time: fmtElapsed(now - c.since) };
+        return { key: 'c|' + c.id + '|' + c.key, emoji: '🔌', name: c.name, detail: 'sin ' + c.missing.map(label).join(', ') + (c.onCall ? ' (en llamada)' : ''), time: fmtElapsed(now - c.since) };
       }),
       pausa: snap.pauses.slice().sort(function (a, b) { return a.since - b.since; }).map(function (p) {
+        var reason = reasonName(p.rid), st = pauseStyle(reason);
         return {
-          key: 'p|' + p.id + '|' + p.key, name: p.name, detail: reasonName(p.rid), time: fmtElapsed(now - p.since),
-          tip: 'Em pausa desde ' + fmtClock(p.since) + (p.restartedAt ? ' (o Five9 reiniciou o contador às ' + fmtClock(p.restartedAt) + ')' : '')
+          key: 'p|' + p.id + '|' + p.key, emoji: st.emoji, anim: st.anim, name: p.name, detail: reason, time: fmtElapsed(now - p.since),
+          tip: 'En pausa desde las ' + fmtClock(p.since) + (p.restartedAt ? ' (Five9 reinició el contador a las ' + fmtClock(p.restartedAt) + ')' : '') + reasonOrigNote(p.rid)
         };
       }),
-      historico: mem.history.slice(-CFG.historyShow).reverse().map(function (h) {
+      historial: mem.history.slice(-CFG.historyShow).reverse().map(function (h) {
+        var reason = reasonName(h.rid);
         return {
-          key: 'h|' + h.id + '|' + h.start, name: h.name,
-          detail: reasonName(h.rid) + ' → ' + nextLabel(h),
+          key: 'h|' + h.id + '|' + h.start, emoji: pauseStyle(reason).emoji, name: h.name,
+          detail: reason + ' → ' + nextLabel(h),
           time: fmtElapsed(h.end - h.start),
-          tip: reasonName(h.rid) + ' das ' + fmtClock(h.start) + ' às ' + fmtClock(h.end) + ' (' + fmtElapsed(h.end - h.start) + ')'
+          tip: reason + ' de ' + fmtClock(h.start) + ' a ' + fmtClock(h.end) + ' (' + fmtElapsed(h.end - h.start) + ')' + reasonOrigNote(h.rid)
         };
       }),
-      habilidade: snap.skills.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (s) {
-        return { key: 's|' + s.id + '|' + s.key, name: s.name, detail: s.skills.length + ' inativa(s): ' + s.skills.join(', '), tip: s.skills.join('\n') };
+      habilidad: snap.skills.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (s) {
+        return { key: 's|' + s.id + '|' + s.key, emoji: '🧩', name: s.name, detail: s.skills.length + ' inactiva(s): ' + s.skills.join(', '), tip: s.skills.join('\n') };
       })
     };
     SECTIONS.forEach(function (s) {
@@ -462,13 +643,14 @@
         els.pills[s.kind].textContent = String(items.length);
         els.pills[s.kind].className = 'pill ' + countClass;
       }
-      var total = s.kind === 'historico' ? mem.history.length : items.length;
+      var total = s.kind === 'historial' ? mem.history.length : items.length;
       els.secHeads[s.kind].cnt.textContent = String(total);
       els.secHeads[s.kind].cnt.className = 'cnt ' + (total ? 'p-' + s.kind : 'zero');
       list.textContent = '';
-      if (!items.length) { list.appendChild(el('div', 'empty', 'Nenhum')); return; }
+      if (!items.length) { list.appendChild(el('div', 'empty', 'Ninguno')); return; }
       items.forEach(function (it) {
         var r = el('div', 'row r-' + s.kind + (mem.seen[it.key] ? ' seen' : ''));
+        if (it.emoji) r.appendChild(el('span', 'emo' + (it.anim ? ' a-' + it.anim : ''), it.emoji));
         r.appendChild(el('span', 'n', it.name));
         var d = el('span', 'd', it.detail); if (it.tip) d.title = it.tip; r.appendChild(d);
         if (it.time) r.appendChild(el('span', 't', it.time));
@@ -479,7 +661,7 @@
         list.appendChild(r);
       });
     });
-    els.foot.textContent = snap.loggedIn + ' técnicos logados · atualizado ' + new Date(snap.at).toLocaleTimeString() + ' · clique num técnico para marcar como visto';
+    els.foot.textContent = snap.loggedIn + ' técnicos conectados · actualizado ' + new Date(snap.at).toLocaleTimeString('es-ES') + ' · haz clic en un técnico para marcarlo como visto';
   }
 
   function toast(kind, text) {
@@ -498,16 +680,16 @@
   function openFloat() {
     ensureAudio();
     if (floatWin) { try { floatWin.focus(); } catch (e) { /* ignore */ } return; }
-    var size = { width: mem.ui.floatW || CFG.floatSize.width, height: mem.ui.floatH || CFG.floatSize.height };
+    var size = { width: mem.ui.floatW || CFG.floatSize.width, height: mem.ui.min ? 48 : (mem.ui.floatH || CFG.floatSize.height) };
     if (supportsPip()) {
       window.documentPictureInPicture.requestWindow(size).then(function (w) { attachFloat(w, true); })
-        .catch(function (e) { toast('info', 'Não foi possível abrir a janela flutuante: ' + (e && e.message ? e.message : e)); });
+        .catch(function (e) { toast('info', 'No se pudo abrir la ventana flotante: ' + (e && e.message ? e.message : e)); });
       return;
     }
     var w = window.open('', FLOAT_NAME, 'popup=yes,width=' + size.width + ',height=' + size.height);
-    if (!w) { toast('info', 'O navegador bloqueou a janela. Permita pop-ups para o site do Five9 e tente de novo.'); return; }
+    if (!w) { toast('info', 'El navegador bloqueó la ventana. Permite las ventanas emergentes para el sitio de Five9 y vuelve a intentarlo.'); return; }
     w.document.open();
-    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Vigia Five9</title></head><body></body></html>');
+    w.document.write('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Vigía Five9</title></head><body></body></html>');
     w.document.close();
     attachFloat(w, false);
   }
@@ -515,7 +697,7 @@
   function attachFloat(w, isPip) {
     floatWin = w; floatIsPip = isPip;
     var d = w.document;
-    d.title = 'Vigia Five9';
+    d.title = 'Vigía Five9';
     var st = d.createElement('style');
     st.textContent = 'html,body{margin:0;height:100%;background:#16202b;overflow:hidden}';
     d.head.appendChild(st);
@@ -527,6 +709,7 @@
     if (!isPip) closeWatch = setInterval(function () { if (w.closed) onFloatClosed(); }, 1000);
     mem.ui.floatWanted = true; saveUi();
     debounceT = null;
+    resetBurst();
     startTimer();
     updateButtons();
     safeTick();
@@ -543,7 +726,12 @@
     var w = floatWin;
     floatWin = null;
     if (closeWatch) { clearInterval(closeWatch); closeWatch = null; }
-    try { if (!w.closed) { mem.ui.floatW = w.innerWidth; mem.ui.floatH = w.innerHeight; } } catch (e) { /* ignore */ }
+    try {
+      if (!w.closed) {
+        mem.ui.floatW = w.innerWidth;
+        if (!mem.ui.min) mem.ui.floatH = w.innerHeight;   // não guardar a altura da janela minimizada
+      }
+    } catch (e) { /* ignore */ }
     if (!mem.unloading) mem.ui.floatWanted = false;   // fechada pelo coordenador: não pedir para reabrir
     saveUi();
     if (mem.unloading) return;
@@ -551,6 +739,7 @@
     host.style.cssText = '';
     document.body.appendChild(host);
     debounceT = null;
+    resetBurst();
     startTimer();
     updateButtons();
     safeTick();
@@ -560,7 +749,10 @@
     mem.unloading = true;
     setTimeout(function () { mem.unloading = false; }, 3000);   // se a saída for cancelada
     if (floatWin && !floatIsPip) {
-      try { floatWin.document.body.textContent = 'A página do Five9 foi recarregada. Use "Reabrir janela" no painel do Vigia.'; floatWin.document.body.style.cssText = 'margin:0;padding:16px;background:#16202b;color:#c9d6e3;font:13px Segoe UI,Arial'; } catch (e) { /* ignore */ }
+      try {
+        floatWin.document.body.textContent = 'La página de Five9 se recargó. Usa "Reabrir ventana" en el panel del Vigía.';
+        floatWin.document.body.style.cssText = 'margin:0;padding:16px;background:#16202b;color:#c9d6e3;font:13px Segoe UI,Arial';
+      } catch (e) { /* ignore */ }
     }
   }
 
@@ -600,11 +792,13 @@
   }
 
   function safeTick() {
-    try { tick(); } catch (e) { console.warn('[Vigia Five9]', e); }
+    try { tick(); } catch (e) { console.warn('[Vigía Five9]', e); }
   }
 
   function stop() {
     stopTimer();
+    resetBurst();
+    if (tickerT) { clearTimeout(tickerT); tickerT = null; }
     if (closeWatch) { clearInterval(closeWatch); closeWatch = null; }
     if (subscribed && typeof subscribed.off === 'function') subscribed.off('change', scheduleTick);
     if (floatWin) { var w = floatWin; floatWin = null; try { w.close(); } catch (e) { /* ignore */ } }
@@ -616,7 +810,18 @@
   }
 
   function status() {
-    return { version: VERSION, audio: audioCtx ? audioCtx.state : 'none', mute: !!mem.ui.mute, float: floatWin ? (floatIsPip ? 'flutuante' : 'separada') : null, floatWanted: !!mem.ui.floatWanted, baseline: mem.baseline, history: mem.history.length };
+    return { version: VERSION, audio: audioCtx ? audioCtx.state : 'none', mute: !!mem.ui.mute, anim: !mem.ui.noAnim, min: !!mem.ui.min, float: floatWin ? (floatIsPip ? 'flotante' : 'aparte') : null, floatWanted: !!mem.ui.floatWanted, baseline: mem.baseline, history: mem.history.length };
+  }
+
+  // Demostración (para probar animación y sonido sin esperar a un técnico): __vigiaFive9.demo('WC')
+  function demo(reason) {
+    reason = reason || 'WC';
+    var st = reason === 'Listo' ? { emoji: '🎉', msg: '¡De vuelta!', parts: ['🎉', '🎊', '✨'] } : pauseStyle(reason);
+    toast(reason === 'Listo' ? 'info' : 'pausa', st.emoji + ' tecnico.demo · ' + (st.msg || reason) + ' (demostración)');
+    burst(st.emoji, 'tecnico.demo · ' + (st.msg || reason), st.parts);
+    ticker(st.emoji + ' tecnico.demo');
+    if (reason !== 'Listo') playSound(st.sound || 'chime', true);
+    return 'demo: ' + reason;
   }
 
   function start() {
@@ -630,6 +835,6 @@
     safeTick();
   }
 
-  window.__vigiaFive9 = { version: VERSION, phase: 1, stop: stop, status: status };
+  window.__vigiaFive9 = { version: VERSION, phase: 1, stop: stop, status: status, demo: demo };
   start();
 })();

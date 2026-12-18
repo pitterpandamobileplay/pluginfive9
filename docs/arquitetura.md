@@ -1,4 +1,4 @@
-# Arquitetura do Vigia Five9
+# Arquitetura do Vigía Five9
 
 Como a extensão funciona por dentro. Para os detalhes da tela do Five9, veja [investigacao-tecnica.md](investigacao-tecnica.md).
 
@@ -6,7 +6,7 @@ Como a extensão funciona por dentro. Para os detalhes da tela do Five9, veja [i
 ```
 ┌──────────────── navegador do coordenador (login próprio no Five9) ────────────────┐
 │                                                                                   │
-│  Tela de supervisão do Five9                     Vigia Five9 (extensao/vigia.js)  │
+│  Tela de supervisão do Five9                     Vigía Five9 (extensao/vigia.js)  │
 │  ┌───────────────────────────┐   lê a cada 3 s   ┌──────────────────────────────┐ │
 │  │ modelos em memória        │ ────────────────► │ regras: canais, pausas,      │ │
 │  │  AGENT_STATE (tempo real) │   + eventos de    │ habilidades, histórico       │ │
@@ -48,15 +48,17 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 
 ### Pausas
 - **Pausa:** `readyChannels` vazio e o técnico logado. O motivo vem de `notReadyReasonCode`, com o nome dado por `reason_codes`.
-- **Início da pausa:** `reasonCodeSince`. Se o Five9 reiniciar esse valor **sem trocar de motivo**, o Vigia mantém o início original em `mem.pauseOrigin`. Assim o tempo é o total, e escolher a mesma pausa de novo não zera o relógio.
+- **Início da pausa:** `reasonCodeSince`. Se o Five9 reiniciar esse valor **sem trocar de motivo**, o Vigía mantém o início original em `mem.pauseOrigin`. Assim o tempo é o total, e escolher a mesma pausa de novo não zera o relógio.
 - **Eventos:**
 
 | Mudança | Aviso | Som | Histórico |
 |---|---|---|---|
-| Entrou em pausa | "entrou em pausa: X" | sim | – |
-| Trocou de pausa | "mudou de pausa: X (duração) → Y" | sim | X → Y |
-| Voltou para Listo | "voltou para Listo depois de (duração) em X" | não | X → Listo |
-| Saiu do Five9 | "desconectou depois de (duração) em X" | não | X → Desconectado |
+| Entrou em pausa | "{emoji} … entró en pausa: X" | sim | – |
+| Trocou de pausa | "{emoji} … cambió de pausa: X (duração) → Y" | sim | X → Y |
+| Voltou para Listo | "🎉 … volvió a Listo después de (duração) en X" | não | X → Listo |
+| Saiu do Five9 | "👋 … se desconectó después de (duração) en X" | não | X → Desconectado |
+
+- **Nomes das pausas:** vêm de `reason_codes`. Os que o Five9 traz em inglês (padrões do sistema) passam por `REASON_ES` e aparecem em espanhol. O original fica em `mem.reasonOrig` e aparece na dica da linha.
 
 - **Fim da pausa:** início da próxima pausa, `changeTimestamp` (Listo) ou `loggedOutStateSince` (saída). Se o valor for inválido, usa o momento da leitura.
 
@@ -67,8 +69,29 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 
 ## Interface
 - O painel fica num **Shadow DOM** (`#vigia-five9-host`), para que o CSS do Five9 e o da extensão não se misturem.
+- **Todos os textos da interface estão em espanhol.** Os comentários do código seguem em português.
 - Seções: canais, pausas, pausas encerradas hoje e habilidades. Cada uma mostra o total ao lado do título e pode ser recolhida.
 - Clicar num técnico o marca como "visto". A marcação vale só na memória da aba.
+- Botões do cabeçalho, com classes fixas para testes automatizados:
+
+  | Botão | Classe | Função |
+  |---|---|---|
+  | ✨ / 💤 | `b-anim` | liga ou desliga as animações (`ui.noAnim`) |
+  | 🔔 / 🔕 | `b-sound` | liga ou desliga o som (`ui.mute`) |
+  | — / ▢ | `b-min` | minimiza ou restaura (`ui.min`); clicar no título faz o mesmo |
+  | ⧉ / ↩ | `b-float` | abre ou fecha a janela própria |
+
+### Minimizar
+- A classe `.min` esconde o corpo e deixa só a barra com os totais.
+- Na janela própria, `fitFloatWindow()` redimensiona a janela (`resizeTo`) para a altura da barra mais a moldura. Ao restaurar, volta para `ui.floatH`. A altura minimizada nunca é gravada como tamanho da janela.
+- Minimizado, a animação grande não aparece. `ticker()` mostra o emoji e o técnico piscando na barra, no lugar do título, por `CFG.tickerMs`.
+
+### Animações
+- `PAUSE_STYLES` liga cada pausa, por expressão regular sobre o nome, a um emoji, uma animação de linha (`bounce`, `wiggle`, `pulse`, `float`, `shake`), uma frase e os emojis do "confete". Pausas sem estilo usam ⏸️.
+- `burst()` põe numa fila (máximo `CFG.burstQueueMax`) a animação grande: emoji de 64 px, legenda e 8 partículas com direção aleatória. Cada uma dura `CFG.burstMs`; elas saem uma de cada vez.
+- A camada `.burst` não recebe cliques. Na janela própria ela fica no alto, porque os avisos ficam embaixo.
+- `resetBurst()` limpa a fila e cancela o relógio ao minimizar, ao trocar de janela e em `stop()`.
+- `.panel.still` (✨ desligado) e `prefers-reduced-motion` param as animações das linhas.
 
 ### Janela própria (botão ⧉)
 | Navegador | Mecanismo | Fica sobre todas as janelas? |
@@ -77,18 +100,20 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 | Firefox e outros | `window.open` (pop-up comum) | não |
 
 - O mesmo elemento do painel é **movido** para a janela própria (`attachFloat`) e devolvido ao fechar (`onFloatClosed`). Não há duas cópias.
-- O navegador exige um clique para abrir a janela. **Depois de recarregar a página**, ela não reabre sozinha: o painel mostra "Reabrir janela" e o ⧉ pisca. O estado fica em `ui.floatWanted`.
+- O navegador exige um clique para abrir a janela. **Depois de recarregar a página**, ela não reabre sozinha: o painel mostra "Reabrir ventana" e o ⧉ pisca. O estado fica em `ui.floatWanted`.
 - Na saída da página (`beforeunload` / `pagehide`), `mem.unloading` evita marcar que a janela foi fechada pelo coordenador.
 
 ### Som
-- Web Audio API: dois tons curtos, sem arquivo de áudio.
-- Toca em "entrou em pausa" e "mudou de pausa", com no máximo um som a cada 1,5 s.
-- O navegador só libera o som depois da primeira interação com a página. O Vigia retoma o áudio a cada clique.
+- Web Audio API, sem arquivo de áudio (`tone()`):
+  - **padrão:** dois tons curtos;
+  - **WC:** "plop… plop", dois tons que descem rápido.
+- Toca em "entró en pausa" e "cambió de pausa", com no máximo um som a cada 1,5 s.
+- O navegador só libera o som depois da primeira interação com a página. O Vigía retoma o áudio a cada clique.
 
 ## Armazenamento local
 | Chave em `localStorage` | Conteúdo |
 |---|---|
-| `vigiaFive9.ui.v1` | preferências: minimizado, seções recolhidas, mudo, tamanho e estado da janela própria |
+| `vigiaFive9.ui.v1` | preferências: minimizado, animações, seções recolhidas, mudo, tamanho e estado da janela própria |
 | `vigiaFive9.hist.{supervisorId}.{AAAA-MM-DD}` | pausas encerradas do dia, até 1000. Dias anteriores são apagados |
 | `vigiaFive9.forcePopup` | `1` força a janela comum em vez da flutuante. Serve para testes |
 
@@ -102,11 +127,15 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 | `reasonRefreshMs` | 1 800 000 | recarga dos nomes das pausas |
 | `historyMax` / `historyShow` | 1000 / 150 | histórico guardado / exibido |
 | `floatSize` | 420 × 560 | tamanho inicial da janela própria |
+| `burstMs` | 2600 | duração de cada animação grande |
+| `burstQueueMax` | 4 | animações grandes em espera |
+| `tickerMs` | 8000 | tempo do aviso piscando na barra minimizada |
 | `monitoredChannels` | CALL, VOICE_MAIL, CHAT, EMAIL | canais vigiados |
 
 ## Diagnóstico
 No console do navegador (F12), na aba da tela de supervisão:
 ```js
-__vigiaFive9.status()  // versão, áudio, janela própria, histórico…
-__vigiaFive9.stop()    // desliga o Vigia nesta aba (até recarregar)
+__vigiaFive9.status()      // versão, áudio, animações, minimizado, janela própria, histórico…
+__vigiaFive9.demo('WC')    // mostra aviso, animação e som de uma pausa ("tecnico.demo"); demo('Listo') mostra 🎉
+__vigiaFive9.stop()        // desliga o Vigía nesta aba (até recarregar)
 ```

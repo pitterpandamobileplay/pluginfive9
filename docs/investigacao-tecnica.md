@@ -1,6 +1,6 @@
 # Investigação técnica da tela de supervisão do Five9
 
-Notas de como a tela **Supervisor de Escritorio Plus** do Five9 funciona por dentro. É a base do Vigia Five9.
+Notas de como a tela **Supervisor de Escritorio Plus** do Five9 funciona por dentro. É a base do Vigía Five9.
 
 - Investigação feita em 18/12/2026, **só com leitura**: nenhum estado de técnico foi alterado durante o estudo. A única exceção foi uma mudança manual feita por um coordenador, para gravar a chamada.
 - Nomes de técnicos, IDs e nomes de filas foram trocados por marcadores como `{agentId}` e `tecnico.exemplo`.
@@ -75,7 +75,7 @@ A página recebe as mudanças por WebSocket. Eventos que interessam:
 | `AgentReadyPresencesUpdate` / `agentsReadyPresences` | presenças, no formato mapa `agentId → letras`: `c`=CALL, `v`=VOICE_MAIL, `h`=CHAT, `e`=EMAIL, `s`=SOCIAL, `i`=VIDEO. Vazio = No listo, `o` = deslogado |
 | `ActiveSkillsUpdated`, `AgentAddedToSkill`, `AgentRemovedFromSkill` | mudanças de habilidades |
 
-Os modelos em memória (seção 2) já refletem esses eventos. O Vigia não precisa ouvir o WebSocket diretamente.
+Os modelos em memória (seção 2) já refletem esses eventos. O Vigía não precisa ouvir o WebSocket diretamente.
 
 ---
 
@@ -105,7 +105,7 @@ PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}/presence
 - Existe uma variante mais nova no serviço `agent-sessions` (`POST …/agents/{id}/session:ready` com `{"channels":[…]}`). **Esta tela não a usa.**
 
 ### 3.3 Habilidades ("Ver/Editar habilidades"): só para referência
-**Por decisão da supervisão, o Vigia não altera habilidades.** Gravado ao editar a prioridade de um técnico:
+**Por decisão da supervisão, o Vigía não altera habilidades.** Gravado ao editar a prioridade de um técnico:
 ```
 PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}
 {"userName": "…", "skills": [{"id": "…", "level": 1, "active": true}, …]}
@@ -132,7 +132,7 @@ Antes de achar o modelo em memória, a tabela foi estudada como fonte. Ficou reg
 ---
 
 ## 5. Observações da operação (sem nomes)
-- **Habilidades inativas:** numa leitura da manhã, cerca de 15 técnicos logados tinham habilidades desativadas. Algumas filas aparecem inativas em muitos técnicos ao mesmo tempo, o que indica uma decisão da supervisão. Por isso o Vigia só avisa sobre habilidades e não as reativa.
+- **Habilidades inativas:** numa leitura da manhã, cerca de 15 técnicos logados tinham habilidades desativadas. Algumas filas aparecem inativas em muitos técnicos ao mesmo tempo, o que indica uma decisão da supervisão. Por isso o Vigía só avisa sobre habilidades e não as reativa.
 - **Técnicos só de Chat:** alguns técnicos têm só `CHAT` cadastrado. Se isso está correto ainda está sendo verificado pela coordenação.
 
 ## 6. Riscos

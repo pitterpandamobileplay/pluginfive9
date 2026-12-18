@@ -1,4 +1,4 @@
-# Vigia Five9
+# Vigía Five9
 
 Extensão de navegador que ajuda a coordenação de um contact center a acompanhar os técnicos na tela de supervisão do **Five9** (Supervisor de Escritorio Plus). Ela vigia, em tempo real, quem está em Listo com canais desligados, quem entrou em pausa e por quanto tempo, e quem tem habilidades (filas) desativadas.
 
@@ -22,11 +22,14 @@ Uma extensão que roda dentro da tela de supervisão, **na sessão de cada coord
 | Habilidades | Só avisa. A supervisão mantém o controle | por decisão, a extensão não altera |
 
 ## Fase 1: o que o painel mostra
-- 🔴 **Em Listo com canal desligado:** técnico em Listo com algum canal do seu cadastro desligado há mais de 15 s, com há quanto tempo está assim.
-- 🟡 **Em pausa:** motivo e tempo na pausa. Toca um **som** quando alguém entra em pausa ou troca de pausa.
-- ⚪ **Pausas encerradas hoje:** histórico com a **duração de cada pausa** e o que veio depois (outra pausa, Listo ou Desconectado).
-- 🟣 **Com habilidades inativas:** técnicos logados com filas desativadas.
-- **Janela própria (⧉):** no Edge, Chrome, Opera e Brave, o painel pode ficar numa **janela flutuante sobre todas as janelas**. No Firefox, abre uma janela separada comum.
+A interface do painel é **toda em espanhol**, como o Five9. Entre parênteses, o nome de cada seção na tela.
+- 🔴 **Em Listo com canal desligado** ("En Listo con canal desconectado"): técnico em Listo com algum canal do seu cadastro desligado há mais de 15 s, com há quanto tempo está assim.
+- 🟡 **Em pausa** ("En pausa"): motivo e tempo na pausa, com um emoji animado por tipo de pausa (💩 WC, 🍔 Comida, ☕ Break, 📅 Cita…). Toca um **som** quando alguém entra em pausa ou troca de pausa.
+- ⚪ **Pausas encerradas hoje** ("Pausas finalizadas hoy"): histórico com a **duração de cada pausa** e o que veio depois (outra pausa, Listo ou Desconectado).
+- 🟣 **Com habilidades inativas** ("Con habilidades inactivas"): técnicos logados com filas desativadas.
+- **Animações:** ao entrar ou trocar de pausa, aparece uma animação grande com o técnico e uma frase. O WC tem 💩 pulando com "¡Al baño!" e som de "plop"; a volta para Listo tem 🎉 "¡De vuelta!". O botão ✨ desliga as animações.
+- **Minimizar (—):** fica só a barra com os totais; os avisos novos piscam nela.
+- **Janela própria (⧉):** no Edge, Chrome, Opera e Brave, o painel pode ficar numa **janela flutuante sobre todas as janelas**. No Firefox, abre uma janela separada comum. Minimizada, a janela encolhe até a barra.
 
 Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 
@@ -50,11 +53,11 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 ├── CHANGELOG.md                 histórico de versões da extensão
 ├── extensao/                    a extensão (Manifest V3)
 │   ├── manifest.json
-│   ├── vigia.js                 todo o código: leitura, regras, painel, som, janela própria
+│   ├── vigia.js                 todo o código: leitura, regras, painel, som, animações, janela própria
 │   └── LEIAME.md                instalação e uso, para coordenadores
 ├── docs/
 │   ├── investigacao-tecnica.md  como a tela do Five9 funciona por dentro (dados, eventos, chamadas)
-│   ├── arquitetura.md           como o Vigia funciona: ciclo, regras, interface, armazenamento
+│   ├── arquitetura.md           como o Vigía funciona: ciclo, regras, interface, armazenamento
 │   ├── fase1-plano-de-testes.md checklist de testes da fase 1
 │   └── roadmap.md               fases, decisões tomadas e pendentes
 └── ferramentas/                 scripts PowerShell para investigar e testar com um Edge de depuração
@@ -83,4 +86,4 @@ Veja [ferramentas/README.md](ferramentas/README.md) e [docs/arquitetura.md](docs
 O checklist da fase 1 está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só começa depois que a fase 1 for validada pelos coordenadores.
 
 ## Versão atual
-**0.3.1.** Veja o [CHANGELOG](CHANGELOG.md).
+**0.4.0.** Veja o [CHANGELOG](CHANGELOG.md).

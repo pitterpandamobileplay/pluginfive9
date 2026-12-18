@@ -1,6 +1,26 @@
 # Changelog
 
-Versões da extensão Vigia Five9 (`extensao/`).
+Versões da extensão Vigía Five9 (`extensao/`).
+
+## [0.4.0] - 2026-12-18
+### Adicionado
+- **Minimizar** com o botão — / ▢, além do clique no título.
+  - Na janela própria, a janela também encolhe até a barra do título e volta ao tamanho anterior ao restaurar.
+  - Minimizado, cada aviso novo pisca na barra (emoji e técnico) no lugar do título.
+- **Animações:**
+  - Cada tipo de pausa tem um emoji animado na linha do técnico: 💩 WC, 🍔 Comida, ☕ Break, 📅 Cita, 🔍 Evidencias…
+  - Ao entrar ou trocar de pausa, aparece uma animação grande com o emoji, o técnico e uma frase.
+  - O WC tem 💩 pulando, 💨 e 🧻 voando, "¡Al baño!" e um som de "plop".
+  - A volta para Listo tem 🎉 "¡De vuelta!".
+- Botão **✨ / 💤** para ligar ou desligar as animações. Com a opção do sistema de reduzir movimento, os emojis das linhas ficam parados.
+- `__vigiaFive9.demo('WC')` mostra a animação, o aviso e o som de qualquer pausa sem esperar um técnico.
+
+### Alterado
+- **Toda a interface em espanhol:** seções, avisos, botões, dicas e rodapé.
+  - Os motivos de pausa que o Five9 traz em inglês aparecem traduzidos: Meal → Comida, Break → Descanso, Not Ready → No listo, Training → Formación, End Shift → Fin de turno…
+  - O nome original fica na dica da linha.
+- Nome da extensão: **Vigía Five9**.
+- Botões do cabeçalho com classes fixas (`b-anim`, `b-sound`, `b-min`, `b-float`). `ferramentas/injetar-vigia.ps1` usa `b-float`.
 
 ## [0.3.1] - 2026-12-18
 ### Corrigido

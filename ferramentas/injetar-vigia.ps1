@@ -11,6 +11,6 @@ $code = Get-Content (Join-Path $PSScriptRoot '..\extensao\vigia.js') -Raw -Encod
 
 if ($AbrirJanela) {
     Start-Sleep -Seconds 3
-    $click = "(function(){ var b = document.getElementById('vigia-five9-host').shadowRoot.querySelectorAll('.hbtn')[1]; b.click(); return b.title; })()"
+    $click = "(function(){ var b = document.getElementById('vigia-five9-host').shadowRoot.querySelector('.b-float'); b.click(); return b.title; })()"
     "Janela própria: " + (Invoke-CdpEval $t.webSocketDebuggerUrl $click -UserGesture)
 }

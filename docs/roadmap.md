@@ -7,7 +7,8 @@ Painel, avisos e som na tela de cada coordenador. **Não altera nada no Five9.**
 - [x] Histórico de pausas do dia com a duração de cada pausa
 - [x] Técnicos com habilidades inativas (só aviso)
 - [x] Janela própria: flutuante sobre todas as janelas no Edge, Chrome, Opera e Brave; janela comum no Firefox
-- [x] "Reabrir janela" depois de recarregar a página
+- [x] "Reabrir ventana" depois de recarregar a página
+- [x] Minimizar, interface toda em espanhol e animações por tipo de pausa (0.4.0)
 - [ ] **Executar o [plano de testes](fase1-plano-de-testes.md) com os coordenadores**
 - [ ] Definir a forma de distribuição: modo desenvolvedor, política da TI ou loja privada
 
@@ -22,7 +23,7 @@ Painel, avisos e som na tela de cada coordenador. **Não altera nada no Five9.**
 - Enviar só canais de `availableChannels`.
 - Registrar cada religação: quem, quais canais, quando e por qual coordenador.
 
-**Coordenação entre coordenadores:** cada coordenador terá o Vigia aberto, então várias cópias vão ver o mesmo técnico. A proposta é que todas possam religar, cada uma esperando um tempo aleatório e conferindo de novo antes de agir. O comando é idempotente: repeti-lo deixa o mesmo resultado.
+**Coordenação entre coordenadores:** cada coordenador terá o Vigía aberto, então várias cópias vão ver o mesmo técnico. A proposta é que todas possam religar, cada uma esperando um tempo aleatório e conferindo de novo antes de agir. O comando é idempotente: repeti-lo deixa o mesmo resultado.
 
 **Decisões pendentes:**
 - [ ] Todas as cópias religam, ou só um coordenador designado?
@@ -31,4 +32,4 @@ Painel, avisos e som na tela de cada coordenador. **Não altera nada no Five9.**
 - [ ] Quais navegadores os coordenadores usam? Isso define se é preciso um programa para Windows para ter a janela sobre todas as janelas também no Firefox.
 
 ## Fora do escopo (por decisão)
-- **Alterar habilidades dos técnicos.** A supervisão mantém esse controle, e o Vigia só avisa.
+- **Alterar habilidades dos técnicos.** A supervisão mantém esse controle, e o Vigía só avisa.
