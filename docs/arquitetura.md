@@ -28,7 +28,7 @@ Como a extensão funciona por dentro. Para os detalhes da tela do Five9, veja [i
   - lê campanhas e habilidades (`GET …/campaigns`, `GET …/skills`) a cada 30 minutos;
   - lê a lista de correios de voz das filas com correio de voz pendente. O Five9 exige criar uma vista de consulta (`POST …/voicemail_views`), que o Vigía apaga logo depois (`DELETE`). Nenhum correio de voz é alterado. Veja [Acordos](#acordos-chamadas-e-correios-de-voz);
   - só quando o coordenador pede, lê uma vez cada fila do domínio para achar onde caem os correios de voz do acordo (`scanQueues()`).
-- **Única escrita (fase 2, opcional):** `PUT …/agents/{id}/presence` para religar canais, só com `religarCanales: true` no pacote **e** o modo 🔁 Automático escolhido pelo coordenador. Veja [Fase 2](#fase-2-religar-canais).
+- **Escritas: só pela ficha do técnico, com um clique do coordenador.** `PUT …/agents/{id}/presence` (conectar canais) e `PUT …/agents/{id}/active_skills` (ativar habilidades). Nada é enviado sozinho. Veja [Ficha do técnico](#ficha-do-técnico).
 - **Dados guardados:** só no `localStorage` do navegador. Nada é enviado para fora. Os relatos do 📝 saem pelo programa de e-mail do coordenador, quando ele mesmo clica em Enviar.
 
 ## Ciclo de leitura
@@ -37,7 +37,7 @@ Como a extensão funciona por dentro. Para os detalhes da tela do Five9, veja [i
 3. `checkPauseLimits()` marca as pausas acima do limite e avisa as que acabaram de passar.
 4. `raiseEvents()` compara com a leitura anterior e gera avisos, som e histórico.
 5. `checkQueues()` procura filas com chamadas esperando e nenhum técnico livre.
-6. `religar()` (fase 2) age ou simula, conforme o modo.
+6. `religar()` (fase 2) registra a simulação, se estiver ligada. Não envia nada.
 7. Acordos: `loadCatalog()`, `readAcuerdos()`, `maybePollVoicemails()`, `checkVoicemailTimers()` e `recordDays()` (histórico por dia).
 8. `render()` atualiza o painel.
 
@@ -93,7 +93,7 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 ### Habilidades inativas
 - Lista os técnicos logados com alguma `skills[].active === false`.
 - Avisa quando aparece uma habilidade inativa que não estava na leitura anterior.
-- **Nunca altera habilidades.** É decisão da supervisão.
+- O Vigía nunca altera habilidades sozinho. O coordenador pode ativá-las pela [ficha do técnico](#ficha-do-técnico); nada é desativado.
 
 ### Acordos: chamadas e correios de voz
 Opcional, ligado pela configuração do pacote (`acuerdos` em `config.js`). Serve para acompanhar um cliente cujo contrato pede, por exemplo, retorno dos correios de voz em menos de 10 minutos. **O nome do cliente e o texto das campanhas nunca ficam no código nem no GitHub.**
@@ -141,34 +141,44 @@ Opcional, ligado pela configuração do pacote (`acuerdos` em `config.js`). Serv
 - **Fusos:** o "hoje" segue o fuso do Five9. As horas exibidas seguem o relógio do computador do coordenador.
 - **Privacidade:** os telefones só aparecem na tela, como no próprio Five9. Não vão para o `localStorage` nem para o relato do 📝, que leva só números. No CSV do informe saem parciais (`maskPhone()`: 3 primeiros + `****` + 2 últimos).
 
-### Fase 2: religar canais
-Só existe com `religarCanales: true` no `config.js` (`RELIGAR`). O modo de cada coordenador fica em `ui.religar`: ausente = Apagado, `sim` ou `auto` (`relMode()`).
+### Ficha do técnico
+Clicar num técnico abre a ficha (`openAgentCard(id, rowKey)`), um quadro `.fbk.agc` que cobre o painel, como o do 📝. Abri-la fecha o 📝 e o informe, e vice-versa.
 
-- **Episódio:** cada técnico da lista "En Listo con canal desconectado" (já passados os 15 s) ganha um horário de ação sorteado entre agora e `CFG.relJitterMs` (20 s). O episódio acaba quando os canais voltam.
-- **Simulação:** no horário, registra `{result: 'sim'}` uma vez por episódio. Não repete se a última entrada do técnico for uma simulação com os mesmos canais há menos de `CFG.relWindowMs` (assim, recarregar a página não duplica).
-- **Automático** (`sendPresence()`):
-  1. pula técnicos em ligação ou ACW e os que já têm pedido em andamento;
-  2. no máximo `CFG.relMaxTries` (3) tentativas em `CFG.relWindowMs` (30 min), com `CFG.relRetryMs` (2 min) entre elas; depois registra `stop` e avisa ✋ uma vez;
-  3. relê o estado do técnico na hora: desiste se estiver desconectado, em pausa (`readyChannels` vazio), em ligação ou ACW;
-  4. calcula os canais que faltam (`availableChannels` ∩ canais vigiados, fora de `readyChannels`) e envia `PUT …/presence` com `readyChannels` = os que já tinha (dentro de `availableChannels`) + os que faltam;
-  5. registra `ok` ou `error` (com a mensagem) e avisa 🔁 ou ⚠️. A resposta de sucesso vem sem corpo; `apiAjax()` trata qualquer 2xx como sucesso.
-- **Registro:** `vigiaFive9.religados.{supervisorId}.{data}`, até `CFG.relLogMax` (500) entradas; dias anteriores são apagados. A seção "Canales religados hoy (fase 2)" (`relRows()`) e o CSV `religados` leem daqui.
-- **Interface:** barra `.relbar` com os botões Apagado, Simulación e Automático (`updateRelBar()`, `setRelMode()`). Automático pede um segundo clique em "✔ Sí, religar de verdad". O título do painel ganha 🧪 ou 🔁.
+- **Dados** (`agentView(id)`): o nome, o estado (`describeAgent()`), `kind` (`off`, `ready` ou `pause`, este quando `readyChannels` está vazio), se está em ligação ou ACW, os canais vigiados dentro de `availableChannels` (cada um conectado ou não) e as habilidades de `S.Agent(id).get('skills')` (`{id, name, level, active}`).
+- **Redesenho** (`renderAgentCard()`): a cada ciclo, só quando muda a assinatura (estado, canais, habilidades, pedido em andamento, mensagem, confirmação, visto).
+- **🔌 Conectar canais** (`activateChannels()`):
+  - bloqueado (`channelBlock()`) com o técnico desconectado, em pausa (para não tirá-lo da pausa) ou em ligação/ACW; a ficha mostra o motivo;
+  - envia `PUT …/supervisors/{sid}/agents/{id}/presence` com `readyChannels` = os que já tinha (dentro de `availableChannels`) + os que faltam, a mesma troca do menu "Cambiar de estado". A resposta de sucesso vem sem corpo; `apiAjax()` trata qualquer 2xx como sucesso.
+- **Ativar habilidades** (`activateSkills(id, ids)`): o botão "Activar" de cada inativa, ou "🧩 Activar todas las inactivas" com confirmação (`mem.ag.confirmAll`).
+  - Envia `PUT …/supervisors/{sid}/agents/{id}/active_skills` com a **lista completa** das habilidades que devem ficar ativas (as ativas de agora + as novas). O que fica fora da lista é desativado, então ela é sempre montada a partir do estado mais recente e nunca tira nenhuma.
+  - A resposta traz os ids ativos. Como a própria tela do Five9 faz, o modelo da página é atualizado (`S.Agent(id).set('skills', …)`), e o painel mostra a mudança sem esperar a próxima leitura.
+- **Um pedido por vez** (`mem.ag.pending`): os botões ficam desligados enquanto ele não volta.
+- **Resultado** (`agentAction()`): a ficha mostra "✅ …" ou "⚠️ No se pudo: … Revisa en Five9 si tienes permiso…". O sucesso também gera um aviso (🔌 ou 🧩).
+- **Registro:** cada pedido vira uma entrada `{at, id, name, kind: 'canales'|'habilidades', manual: true, channels|skills, result: 'ok'|'error', error?}` no registro do dia (`addRelLog()`), mostrada na seção "Cambios hechos hoy desde el panel" (`relRows()`, `changeText()`) e no CSV `vigia-cambios`.
+- **Demonstração:** `demo('ficha')` cria o técnico `demo` (`mem.demoAgent`). Os botões dele simulam o sucesso localmente e não entram no registro.
+- **"Visto":** com a ficha aberta a partir de uma linha (`rowKey`), o botão 👁️ alterna `mem.seen[rowKey]`.
+
+### Fase 2: simulação de religar canais
+Só existe com `religarCanales: true` no `config.js` (`RELIGAR`). A escolha de cada coordenador fica em `ui.religar`: ausente = Apagado, `sim` = Simulación (`relMode()`). **O modo automático foi retirado na 0.10.0.**
+
+- **Simulação:** cada técnico da lista "En Listo con canal desconectado" (já passados os 15 s) gera uma entrada `{result: 'sim'}` por episódio. Não repete se a última entrada do técnico for uma simulação com os mesmos canais há menos de `CFG.relWindowMs` (30 min). Assim, recarregar a página não duplica.
+- **Interface:** a seção passa a se chamar "Cambios desde el panel y simulación (hoy)" e sempre aparece, com a barra `.relbar` (Apagado e Simulación; `updateRelBar()`, `setRelMode()`). O título do painel ganha 🧪.
+- Entradas antigas do automático (versões até a 0.9.0) continuam legíveis no registro do dia.
 
 ### Informe del día
 - O link "📊 Informe del día (Excel)" do rodapé abre o quadro `.rep` (`buildDayReport()`, `openDayReport()`), com o resumo (`reportSummary()`) e um botão por arquivo.
-- `reportData(tipo)` monta as linhas: `pausas` (histórico do dia + pausas em andamento, `pauseRows()`), `buzones`, `dias` e `religados`.
+- `reportData(tipo)` monta as linhas: `pausas` (histórico do dia + pausas em andamento, `pauseRows()`), `buzones`, `dias` e `cambios` (aceita também o nome antigo `religados`).
 - `downloadReport(tipo)` grava CSV com BOM UTF-8, separador `;` e vírgula decimal (`csvNum()`), para o Excel em espanhol abrir direto. O download sai por um link temporário (`Blob`) criado na página principal do Five9, mesmo com o painel na janela flutuante. O nome é `vigia-{tipo}-{data}.csv`.
 - `__vigiaFive9.informe(tipo)` devolve as linhas; sem tipo, o resumo.
 
 ## Interface
 - O painel fica num **Shadow DOM** (`#vigia-five9-host`), para que o CSS do Five9 e o da extensão não se misturem.
 - **Todos os textos da interface estão em espanhol.** Os comentários do código seguem em português.
-- Seções: acordo (só com acordos configurados, no topo), filas sem técnico livre, canais, disponíveis, pausas, pausas encerradas hoje, habilidades e fase 2 (só com `religarCanales`). Cada uma mostra o total ao lado do título e pode ser recolhida. As pílulas do cabeçalho do acordo e das filas (`hideZero`) só aparecem quando há algo.
-- Linhas com `onClick` (por exemplo, a busca de filas) executam a ação em vez de marcar como visto.
-- Clicar num técnico o marca como "visto". A marcação vale só na memória da aba.
+- Seções: acordo (só com acordos configurados, no topo), filas sem técnico livre, canais, disponíveis, pausas, pausas encerradas hoje, habilidades e mudanças do dia (`cambios`; sem a simulação no pacote, `hideEmpty` a esconde quando está vazia). Cada uma mostra o total ao lado do título e pode ser recolhida. As pílulas do cabeçalho do acordo e das filas (`hideZero`) só aparecem quando há algo.
+- Linhas com `onClick` (por exemplo, a busca de filas) executam a ação.
+- Clicar num técnico (linha de qualquer seção ou resultado `.res` da busca) abre a [ficha](#ficha-do-técnico). Linhas sem técnico conhecido continuam alternando "visto". O "visto" (`mem.seen`) vale só na memória da aba e agora se marca pelo botão da ficha.
 - Passar o mouse sobre o nome de um técnico mostra as habilidades dele (`skillsTip()`): ativas e inativas, com a prioridade.
-- O cabeçalho encolhe o título antes dos botões. A dica do título diz a fase: "fase 1: solo avisa", ou o modo da fase 2 (🧪 ou 🔁 também aparecem no título).
+- O cabeçalho encolhe o título antes dos botões. A dica do título diz que o Vigía só avisa e só muda algo pela ficha; com a simulação ligada, o título ganha 🧪.
 - Botões do cabeçalho, com classes fixas para testes automatizados:
 
   | Botão | Classe | Função |
@@ -256,13 +266,13 @@ Só existe com `religarCanales: true` no `config.js` (`RELIGAR`). O modo de cada
 ## Armazenamento local
 | Chave em `localStorage` | Conteúdo |
 |---|---|
-| `vigiaFive9.ui.v1` | preferências: minimizado, animações, seções recolhidas, filtros, mudo, tamanho e estado da janela própria, modo da fase 2 (`religar`) |
+| `vigiaFive9.ui.v1` | preferências: minimizado, animações, seções recolhidas, filtros, mudo, tamanho e estado da janela própria, simulação da fase 2 (`religar`: ausente ou `sim`) |
 | `vigiaFive9.hist.{supervisorId}.{AAAA-MM-DD}` | pausas encerradas do dia, até 1000. Dias anteriores são apagados |
 | `vigiaFive9.forcePopup` | `1` força a janela comum em vez da flutuante. Serve para testes |
 | `vigiaFive9.vm.{supervisorId}.{meia-noite}.{acordos}` | só os ids das filas onde apareceu correio de voz de um acordo hoje, para reconstruir a lista ao recarregar. Dias anteriores são apagados |
 | `vigiaFive9.vmColas.{supervisorId}.{acordos}` | ids das filas aprendidas de cada acordo (valem para todos os dias) |
 | `vigiaFive9.dias.{supervisorId}.{acordos}` | totais por dia e acordo, 90 dias, sem telefones |
-| `vigiaFive9.religados.{supervisorId}.{AAAA-MM-DD}` | fase 2: ações do dia (técnico, canais, resultado), até 500. Dias anteriores são apagados |
+| `vigiaFive9.religados.{supervisorId}.{AAAA-MM-DD}` | mudanças do dia feitas pela ficha (`manual: true`, canais ou habilidades, resultado) e simulações da fase 2, até 500. Dias anteriores são apagados. O nome da chave ficou o mesmo das versões anteriores |
 
 ## Configuração (`CFG` em `vigia.js`)
 | Parâmetro | Padrão | Significado |
@@ -285,17 +295,15 @@ Só existe com `religarCanales: true` no `config.js` (`RELIGAR`). O modo de cada
 | `vmWarnColorMin` | 5 | minutos em que o tempo de espera fica amarelo |
 | `dayHistoryDays` | 90 | dias guardados no histórico dos acordos |
 | `queueGraceMs` | 30000 | fila com chamada esperando e sem técnico livre: tempo antes de avisar |
-| `relJitterMs` | 20000 | fase 2: espera aleatória antes de agir |
-| `relRetryMs` | 120000 | fase 2: intervalo mínimo entre tentativas no mesmo técnico |
-| `relMaxTries` / `relWindowMs` | 3 / 30 min | fase 2: tentativas por técnico na janela; depois só avisa |
-| `relLogMax` | 500 | fase 2: entradas do registro do dia |
+| `relWindowMs` | 30 min | simulação: não repete a mesma queda do mesmo técnico nesse intervalo |
+| `relLogMax` | 500 | entradas do registro de mudanças do dia |
 
 ## Configuração do pacote (`config.js`)
 - `extensao/config.js` define `window.__vigiaFive9Config` e é carregado antes do `vigia.js`. Campos:
   - `feedbackEmail`: quem recebe os relatos do 📝;
   - `acuerdos`: os acordos acompanhados (veja [Acordos](#acordos-chamadas-e-correios-de-voz));
   - `limitesPausa`: `{ "nome da pausa": minutos }`, somados aos padrões (veja [Limite por tipo de pausa](#limite-por-tipo-de-pausa));
-  - `religarCanales`: `true` inclui a [fase 2](#fase-2-religar-canais). Qualquer outro valor a deixa fora.
+  - `religarCanales`: `true` inclui a [simulação da fase 2](#fase-2-simulação-de-religar-canais). Qualquer outro valor a deixa fora. A ficha do técnico não depende dessa opção.
 - O `config.js` do pacote é o próprio `config.local.json` (JSON também é JavaScript), com um comentário no topo.
 - **No GitHub ele fica vazio de propósito.** O e-mail e os acordos reais (nome do cliente, texto das campanhas e das filas) ficam em `config.local.json`, na raiz do projeto, ignorado pelo git (`*.local.*`).
 - `ferramentas/empacotar.ps1` copia `manifest.json`, `vigia.js` e `LEEME.md` para `dist\vigia-five9\` (sempre a mesma pasta), gera ali o `config.js` com essa configuração e monta `dist\vigia-five9-{versão}.zip`. A pasta `dist/` também é ignorada pelo git.
@@ -305,12 +313,14 @@ Só existe com `religarCanales: true` no `config.js` (`RELIGAR`). O modo de cada
 No console do navegador (F12), na aba da tela de supervisão:
 ```js
 __vigiaFive9.status()      // versão, áudio, animações, janela, filtros, erros, acordos, correios de voz, filas conhecidas,
-                           // dias guardados, limites, pausas acima do limite, filas sem técnicos, fase 2…
+                           // dias guardados, limites, pausas acima do limite, filas sem técnicos,
+                           // mudanças do dia pela ficha (cambiosHoy), ficha aberta, simulação…
 __vigiaFive9.demo('WC')    // mostra aviso, animação e som de uma pausa ("tecnico.demo"); demo('Listo') mostra 🎉
 __vigiaFive9.demo('buzon') // correio de voz de demonstração no 1º acordo (600 000 000), com aviso do prazo em ~20 s; some em 2 min
-__vigiaFive9.demo('limite') // aviso de pausa acima do limite; demo('cola') fila sem técnico livre; demo('religar') aviso da fase 2 (não envia nada)
+__vigiaFive9.demo('limite') // aviso de pausa acima do limite; demo('cola') fila sem técnico livre
+__vigiaFive9.demo('ficha') // ficha de um técnico de demonstração; os botões não enviam nada ao Five9
+__vigiaFive9.ficha('{id}') // abre a ficha de um técnico pelo id
 __vigiaFive9.buscarColas() // procura as filas dos correios de voz dos acordos (só leitura)
-__vigiaFive9.informe('pausas') // linhas do CSV ('pausas', 'buzones', 'dias', 'religados'); sem argumento, o resumo do dia
-__vigiaFive9.phase         // 1, ou 2 quando o pacote inclui a fase 2
+__vigiaFive9.informe('pausas') // linhas do CSV ('pausas', 'buzones', 'dias', 'cambios'); sem argumento, o resumo do dia
 __vigiaFive9.stop()        // desliga o Vigía nesta aba (até recarregar)
 ```

@@ -13,6 +13,7 @@ window.__vigiaFive9Config = {
   // Limites de pausa em minutos, além dos padrões (WC 10, Descanso 15, Pausa activa 10, Comida 60).
   // Exemplo: { 'Reunión': 60, 'Comida': 45 }. 0 tira o limite daquele tipo.
   limitesPausa: {},
-  // Fase 2: true mostra no painel a opção de religar canais automaticamente (cada coordenador liga).
+  // Fase 2: true mostra no painel a simulação de religar canais (só registra, não envia nada).
+  // O modo automático foi retirado; o coordenador conecta canais e ativa habilidades pela ficha do técnico.
   religarCanales: false
 };

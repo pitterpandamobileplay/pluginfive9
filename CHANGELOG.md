@@ -2,6 +2,27 @@
 
 Versões da extensão Vigía Five9 (`extensao/`).
 
+## [0.10.0] - 2026-12-21
+### Adicionado
+- **Ficha do técnico:** clicar num técnico em qualquer lista do painel, ou num resultado da busca, abre a ficha dele. A ficha mostra o estado, os canais do cadastro (✅ conectado, ❌ desconectado) e todas as habilidades, com as inativas primeiro.
+  - **🔌 Conectar {canais}:** conecta no Five9 os canais que faltam a quem está em Listo. É o mesmo pedido de "Cambiar de estado" (`PUT …/agents/{id}/presence`), com os canais que o técnico já tinha mais os que faltam, só dentro do cadastro dele.
+    - Em pausa, o botão não aparece, para não tirar o técnico da pausa.
+    - Também não aparece em ligação, em ACW ou desconectado; a ficha explica o motivo.
+  - **Activar** em cada habilidade inativa, e **🧩 Activar todas las inactivas**, que pede confirmação. É o mesmo pedido de "Ver/Editar habilidades" (`PUT …/agents/{id}/active_skills`), com a lista das habilidades que ficam ativas: as de agora mais as novas. **Nenhuma habilidade é desativada.**
+  - Antes de enviar, o Vigía confere de novo o estado e as habilidades mais recentes da página. O resultado aparece na ficha e num aviso.
+  - **👁️ Marcar como visto** passou para a ficha, porque o clique na linha agora abre a ficha.
+  - `__vigiaFive9.demo('ficha')` abre a ficha de um técnico de demonstração, cujos botões não enviam nada ao Five9. `__vigiaFive9.ficha(id)` abre a ficha de um técnico pelo id.
+- **"Cambios hechos hoy desde el panel":** seção com cada mudança feita pela ficha (quem, o quê, hora e resultado). Só aparece quando há alguma. Também vai para o 📊 informe, no arquivo `vigia-cambios-{data}.csv`, e conta no relato do 📝 (só números).
+
+### Removido
+- **Modo 🔁 Automático da fase 2.** O Vigía não muda mais nada sozinho no Five9. Com `religarCanales: true`, sobra só a 🧪 Simulación, que registra a quem religaria os canais sem enviar nada. Um modo Automático guardado de versões anteriores passa a valer Apagado.
+
+### Alterado
+- O clique numa linha de técnico abre a ficha, em vez de marcar como visto.
+- A seção da fase 2 virou "Cambios desde el panel y simulación (hoy)" quando a simulação está no pacote.
+- O arquivo do informe `vigia-religados` virou `vigia-cambios`, com as colunas Acción e "Canales o habilidades". `informe('religados')` continua funcionando.
+- `status()` traz `cambiosHoy`, `fichaAbierta` e `simulacion` no lugar de `religar`. A API não tem mais `phase`.
+
 ## [0.9.0] - 2026-12-21
 ### Adicionado
 - **Limite de tempo por tipo de pausa.** Padrões: WC 10 min, Baño 10, Descanso 15, Pausa activa 10, Comida 60. A configuração do pacote (`limitesPausa`) muda ou acrescenta limites; 0 tira o limite daquele tipo.

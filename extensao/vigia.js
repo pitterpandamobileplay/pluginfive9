@@ -8,20 +8,24 @@
  *   4. técnicos logados com habilidades inativas;
  *   5. acordos configurados (config.js): chamadas de entrada das campanhas do acordo e os correios de voz
  *      delas, com aviso antes do prazo de retorno, e o histórico de cada dia.
- * Também gera o informe do dia (CSV para o Excel): pausas, correios de voz, chamadas por dia e canais religados.
+ * Também gera o informe do dia (CSV para o Excel): pausas, correios de voz, chamadas por dia e mudanças feitas
+ * pelo painel.
  * O painel pode ser minimizado e destacado numa janela própria:
  *   - Chrome, Edge, Opera, Brave: janela flutuante que fica sobre todas as janelas (Document Picture-in-Picture);
  *   - outros navegadores (ex.: Firefox): janela comum separada (pop-up).
- * Fase 1 (padrão): nada é alterado no Five9. Chamadas de rede próprias: leitura dos motivos de pausa, das
- * campanhas e das habilidades (GET) e, só com acordos configurados, a lista de correios de voz das filas:
- * o Five9 exige criar uma "vista" de consulta (POST), que é apagada logo depois (DELETE).
- * Fase 2 (só com religarCanales: true no config.js E ligada pelo coordenador no painel): religa os canais de
- * quem está em Listo sem todos os canais do cadastro (PUT …/agents/{id}/presence), como o menu
- * "Cambiar de estado". Nunca mexe em quem está em pausa, em ligação ou desconectado.
+ * Sozinho, o Vigía não altera nada no Five9. Chamadas de rede próprias de leitura: motivos de pausa, campanhas e
+ * habilidades (GET) e, só com acordos configurados, a lista de correios de voz das filas: o Five9 exige criar
+ * uma "vista" de consulta (POST), que é apagada logo depois (DELETE).
+ * Só quando o coordenador clica num botão da ficha de um técnico (clique no técnico em qualquer lista):
+ *   - conectar os canais que faltam a quem está em Listo (PUT …/agents/{id}/presence, como "Cambiar de estado");
+ *   - ativar habilidades inativas (PUT …/agents/{id}/active_skills, como "Ver/Editar habilidades").
+ * Nunca muda pausas nem desativa habilidades. Cada mudança fica registrada no dia.
+ * Fase 2 (só com religarCanales: true no config.js): apenas simulação, mostra a quem o Vigía religaria os
+ * canais, sem enviar nada. O modo automático foi retirado na 0.10.0.
  */
 (function () {
   'use strict';
-  var VERSION = '0.9.0';
+  var VERSION = '0.10.0';
   if (window.__vigiaFive9) {
     if (window.__vigiaFive9.version === VERSION) return;
     if (typeof window.__vigiaFive9.stop === 'function') window.__vigiaFive9.stop();
@@ -56,8 +60,9 @@
     return Object.keys(lim).sort(function (a, b) { return b.length - a.length; }).map(function (k) { return { pat: k, label: lab[k], min: lim[k] }; });
   })();
 
-  // Fase 2: religar canais. Só existe com religarCanales: true no pacote; mesmo assim começa desligada,
-  // e cada coordenador escolhe no painel: Apagado, Simulación (só mostra o que faria) ou Automático.
+  // Fase 2: simulação de religar canais. Só existe com religarCanales: true no pacote; mesmo assim começa
+  // desligada, e cada coordenador escolhe no painel: Apagado ou Simulación (só mostra o que faria).
+  // O modo automático foi retirado: hoje só o coordenador muda canais, pela ficha do técnico.
   var RELIGAR = CONF.religarCanales === true;
 
   var CFG = {
@@ -80,11 +85,8 @@
     vmWarnColorMin: 5,         // a partir daqui o tempo de espera fica amarelo
     dayHistoryDays: 90,        // dias guardados no histórico de chamadas e correios de voz dos acordos
     queueGraceMs: 30000,       // fila com chamada esperando e sem técnico livre: tempo antes de avisar
-    relJitterMs: 20000,        // fase 2: espera aleatória extra, para várias cópias do Vigía não agirem juntas
-    relRetryMs: 2 * 60 * 1000, // fase 2: intervalo mínimo entre duas tentativas no mesmo técnico
-    relMaxTries: 3,            // fase 2: tentativas por técnico dentro de relWindowMs; depois só avisa
-    relWindowMs: 30 * 60 * 1000,
-    relLogMax: 500
+    relWindowMs: 30 * 60 * 1000,   // simulação: não repete a mesma queda dentro deste tempo (ex.: depois de F5)
+    relLogMax: 500             // mudanças e simulações guardadas por dia
   };
   var CH_LABEL = { CALL: 'Voz', VOICE_MAIL: 'Correo de voz', CHAT: 'Chat', EMAIL: 'Correo electrónico' };
   var OFFLINE_STATES = ['LOGGED_OUT', 'UNDEFINED'];
@@ -92,7 +94,7 @@
   var LS_HIST = 'vigiaFive9.hist.';
   var LS_DIAS = 'vigiaFive9.dias.';       // totais de cada dia dos acordos (sem telefones)
   var LS_VMQ = 'vigiaFive9.vmColas.';     // filas onde já caíram correios de voz de cada acordo (só os ids)
-  var LS_REL = 'vigiaFive9.religados.';   // fase 2: canais religados no dia
+  var LS_REL = 'vigiaFive9.religados.';   // mudanças feitas pelo painel no dia (e simulações da fase 2)
   var OVER_GROUP = 'Sobre el límite';
   var FLOAT_NAME = 'vigiaFive9';
 
@@ -165,7 +167,9 @@
     queues: [],             // filas com chamadas esperando e sem técnico livre (última leitura)
     queueSince: {},         // skillId -> desde quando está assim
     queueAlerted: {},       // skillId -> episódio já avisado
-    rel: { log: [], key: null, tries: {}, episode: {}, pending: {}, gaveUp: {}, simKey: {} },
+    rel: { log: [], key: null, simKey: {} },   // registro do dia: mudanças pela ficha e simulações
+    ag: { id: null, rowKey: null, pending: null, msg: null, err: false, confirmAll: false, sig: null },   // ficha do técnico aberta
+    demoAgent: null,        // técnico de demonstração da ficha (demo('ficha'))
     unloading: false,
     ui: loadJson(LS_UI, {})
   };
@@ -926,10 +930,10 @@
     return rows;
   }
 
-  // ---------- fase 2: religar canais (opcional) ----------
-  // Só com religarCanales: true no pacote. Cada coordenador escolhe no painel: Apagado (padrão),
-  // Simulación (mostra o que faria, sem enviar nada) ou Automático.
-  function relMode() { return RELIGAR && (mem.ui.religar === 'auto' || mem.ui.religar === 'sim') ? mem.ui.religar : 'off'; }
+  // ---------- fase 2: simulação de religar canais (opcional) ----------
+  // Só com religarCanales: true no pacote. Cada coordenador escolhe no painel: Apagado (padrão) ou
+  // Simulación (mostra a quem religaria, sem enviar nada). Um "auto" guardado de versões antigas vale Apagado.
+  function relMode() { return RELIGAR && mem.ui.religar === 'sim' ? 'sim' : 'off'; }
 
   function ensureRelLog(C) {
     var key = LS_REL + C.SupervisorId + '.' + today();
@@ -948,107 +952,157 @@
     if (rel.key) saveJson(rel.key, rel.log);
   }
 
-  // Para cada técnico em Listo sem todos os canais do cadastro (passada a tolerância de 15 s):
-  //   - espera mais um tempo aleatório (até 20 s): com vários coordenadores, normalmente só um age;
-  //   - não age em ligação ou ACW (espera terminar), em pausa nem desconectado;
-  //   - no máximo 3 tentativas em 30 min por técnico, com 2 min entre elas; depois só avisa.
+  // Simulação: para cada técnico em Listo sem todos os canais do cadastro (passada a tolerância de 15 s),
+  // registra uma vez por queda a quem o Vigía religaria. Nada é enviado ao Five9.
   function religar(f, snap) {
     if (!RELIGAR) return;
-    var mode = relMode(), rel = mem.rel, now = snap.at, current = {};
+    var rel = mem.rel, now = snap.at;
     ensureRelLog(f.C);
-    snap.channels.forEach(function (c) { current[c.id] = true; });
-    Object.keys(rel.episode).forEach(function (id) { if (!current[id]) delete rel.episode[id]; });   // canais completos: fim do episódio
-    if (mode === 'off' || !mem.baseline) return;
+    if (relMode() !== 'sim' || !mem.baseline) return;
     snap.channels.forEach(function (c) {
-      if (c.onCall || rel.pending[c.id]) return;
-      var ep = rel.episode[c.id];
-      if (!ep || ep.key !== c.key) ep = rel.episode[c.id] = { key: c.key, at: now + Math.random() * CFG.relJitterMs };
-      if (now < ep.at) return;
-      if (mode === 'sim') {   // uma vez por episódio
-        var sk = c.key + '|' + c.since;
-        if (rel.simKey[c.id] === sk) return;
-        rel.simKey[c.id] = sk;
-        // depois de recarregar a página o episódio parece novo: não repete a mesma simulação dentro de 30 min
-        var miss = c.missing.slice().sort().join(',');
-        for (var i = rel.log.length - 1; i >= 0; i--) {
-          var e = rel.log[i];
-          if (e.id !== c.id) continue;
-          if (e.result === 'sim' && now - e.at < CFG.relWindowMs && (e.channels || []).slice().sort().join(',') === miss) return;
-          break;
-        }
-        addRelLog({ at: now, id: c.id, name: c.name, channels: c.missing, result: 'sim' });   // só no registro: o aviso do canal já saiu
-        return;
+      var sk = c.key + '|' + c.since;
+      if (rel.simKey[c.id] === sk) return;
+      rel.simKey[c.id] = sk;
+      // depois de recarregar a página a queda parece nova: não repete a mesma simulação dentro de 30 min
+      var miss = c.missing.slice().sort().join(',');
+      for (var i = rel.log.length - 1; i >= 0; i--) {
+        var e = rel.log[i];
+        if (e.id !== c.id) continue;
+        if (e.result === 'sim' && now - e.at < CFG.relWindowMs && (e.channels || []).slice().sort().join(',') === miss) return;
+        break;
       }
-      var tries = rel.tries[c.id] = (rel.tries[c.id] || []).filter(function (t) { return now - t < CFG.relWindowMs; });
-      if (tries.length && now - tries[tries.length - 1] < CFG.relRetryMs) return;
-      if (tries.length >= CFG.relMaxTries) {
-        if (!rel.gaveUp[c.id]) {
-          rel.gaveUp[c.id] = true;
-          addRelLog({ at: now, id: c.id, name: c.name, channels: c.missing, result: 'stop' });
-          toast('canal', '✋ ' + c.name + ' vuelve a quitar canales: ' + CFG.relMaxTries + ' intentos en ' + (CFG.relWindowMs / 60000) +
-            ' min. El Vigía deja de religarlo durante un rato: habla con el técnico.');
-          playSound('chime');
-        }
-        return;
-      }
-      delete rel.gaveUp[c.id];
-      if (sendPresence(f, c)) tries.push(now);
+      addRelLog({ at: now, id: c.id, name: c.name, kind: 'canales', channels: c.missing, result: 'sim' });   // só no registro: o aviso do canal já saiu
     });
   }
 
-  // Confere de novo com o estado mais recente da página e envia o mesmo pedido do menu "Cambiar de estado":
-  // os canais em Listo + os que faltam, só entre os do cadastro do técnico (availableChannels).
-  function sendPresence(f, c) {
-    var rel = mem.rel, v = null, vals = f.agentState.get('values') || [];
-    for (var i = 0; i < vals.length; i++) { if (String(vals[i].id) === c.id) { v = vals[i]; break; } }
-    var a = (mem.lastSnap && mem.lastSnap.cfg[c.id]) || {};
-    var ready = (((v && v.presence) || {}).currentState || {}).readyChannels || [];
-    ready = ready.map(String);
-    if (!v || !v.state || OFFLINE_STATES.indexOf(v.state) >= 0 || !ready.length || v.state === 'ON_CALL' || v.state === 'ACW') return false;
+  // Texto da simulação para a linha do técnico na seção de canais
+  function relNote(c) {
+    if (mem.ag.pending === 'canales' && mem.ag.id === c.id) return ' · conectando…';
+    if (relMode() !== 'sim') return '';
+    return mem.rel.simKey[c.id] === c.key + '|' + c.since ? ' · simulación: se religaría' : '';
+  }
+
+  // ---------- ficha do técnico: mudanças feitas pelo coordenador ----------
+  // Só acontecem quando o coordenador clica num botão da ficha. Usam os mesmos pedidos da tela do Five9:
+  //   - canais: PUT …/agents/{id}/presence {readyChannels}, como "Cambiar de estado";
+  //   - habilidades: PUT …/agents/{id}/active_skills [ids que ficam ativas], como "Ver/Editar habilidades".
+  // Antes de enviar, tudo é conferido de novo com o estado mais recente da página.
+
+  // Situação de um técnico para a ficha (técnico real ou o de demonstração)
+  function agentView(id) {
+    if (id === 'demo') return mem.demoAgent;
+    var f = five9(), snap = mem.lastSnap;
+    if (!f || !snap || !snap.cfg[id]) return null;
+    var a = snap.cfg[id], v = null, vals = f.agentState.get('values') || [];
+    for (var i = 0; i < vals.length; i++) { if (String(vals[i].id) === id) { v = vals[i]; break; } }
+    var model = f.S.Agent(id), skills = (model && model.get && model.get('skills')) || a.skills || [];
+    var ready = ((((v && v.presence) || {}).currentState || {}).readyChannels || []).map(String);
+    var off = !v || !v.state || OFFLINE_STATES.indexOf(v.state) >= 0;
     var allowed = (a.availableChannels || []).map(String);
-    var missing = allowed.filter(function (ch) { return CFG.monitoredChannels.indexOf(ch) >= 0 && ready.indexOf(ch) < 0; });
-    if (!missing.length) return false;
-    var target = ready.filter(function (ch) { return allowed.indexOf(ch) >= 0; }).concat(missing);
-    var entry = { at: Date.now(), id: c.id, name: c.name, channels: missing };
-    var url = window.Five9.Properties.getHost() + '/supervisors/' + f.C.SupervisorId + '/agents/' + encodeURIComponent(c.id) + '/presence';
-    rel.pending[c.id] = true;
-    apiAjax('PUT', url, { readyChannels: target }).then(function () {
-      entry.result = 'ok';
-      toast('religa', '🔁 Canales religados: ' + c.name + ' (' + missing.map(label).join(', ') + ')');
-      ticker('🔁 ' + c.name);
-    }, function (e) {
-      entry.result = 'error'; entry.error = String((e && e.message) || e);
-      toast('canal', '⚠️ No se pudieron religar los canales de ' + c.name + ': ' + entry.error);
-    }).then(function () {
-      delete rel.pending[c.id];
-      addRelLog(entry);
-      if (!stopped) safeTick();
-    });
-    return true;
+    return {
+      id: id, name: agentName(a, id), fullName: a.fullName || '', st: describeAgent(id, snap),
+      kind: off ? 'off' : ready.length ? 'ready' : 'pause', onCall: !!v && (v.state === 'ON_CALL' || v.state === 'ACW'),
+      ready: ready, allowed: allowed,
+      channels: allowed.filter(function (ch) { return CFG.monitoredChannels.indexOf(ch) >= 0; }).map(function (ch) { return { ch: ch, on: ready.indexOf(ch) >= 0 }; }),
+      skills: skills.filter(Boolean).map(function (s) { return { id: String(s.id), name: s.name || String(s.id), level: s.level, active: s.active !== false }; })
+    };
   }
 
-  // Texto da situação da fase 2 para a linha do técnico na seção de canais
-  function relNote(c, now) {
-    var mode = relMode(), rel = mem.rel;
-    if (mode === 'off') return '';
-    if (rel.pending[c.id]) return ' · religando…';
-    if (rel.gaveUp[c.id]) return ' · sin religar: vuelve a quitarlos';
-    if (c.onCall) return ' · se religará al terminar';
-    if (mode === 'sim') return rel.simKey[c.id] === c.key + '|' + c.since ? ' · simulación: se religaría' : '';
-    var ep = rel.episode[c.id];
-    if (ep && ep.key === c.key && now < ep.at) return ' · se religará en ' + Math.ceil((ep.at - now) / 1000) + ' s';
+  // Por que os canais não podem ser conectados agora ('' = podem)
+  function channelBlock(av) {
+    if (av.kind === 'off') return 'Desconectado de Five9.';
+    if (av.kind === 'pause') return 'En pausa: el Vigía no cambia los canales para no sacarlo de la pausa. Se podrán conectar cuando vuelva a Listo.';
+    if (av.onCall) return 'En llamada o en trabajo posterior: espera a que termine.';
     return '';
   }
 
-  var REL_RESULT = { ok: ['🔁', 'religados'], sim: ['🧪', 'simulación: se religarían'], error: ['⚠️', 'error'], stop: ['✋', 'dejó de intentar: vuelve a quitarlos'] };
+  function agentAction(av, kind, list, send, onDone) {
+    var ag = mem.ag, entry = { at: Date.now(), id: av.id, name: av.name, kind: kind, manual: true };
+    entry[kind === 'canales' ? 'channels' : 'skills'] = list;
+    ag.pending = kind; ag.msg = kind === 'canales' ? 'Conectando canales en Five9…' : 'Activando en Five9…'; ag.err = false;
+    renderAgentCard(true);
+    var f = five9();
+    if (f) ensureRelLog(f.C);
+    var what = kind === 'canales' ? 'Canales conectados: ' + list.map(label).join(', ')
+      : (list.length === 1 ? 'Habilidad activada: ' : list.length + ' habilidades activadas: ') + list.join(', ');
+    send().then(function (resp) {
+      entry.result = 'ok';
+      if (onDone) onDone(resp);
+      ag.msg = '✅ ' + what; ag.err = false;
+      toast(kind === 'canales' ? 'religa' : 'habilok', (kind === 'canales' ? '🔌 ' : '🧩 ') + av.name + ' · ' + what);
+    }, function (e) {
+      entry.result = 'error'; entry.error = String((e && e.message) || e);
+      ag.msg = '⚠️ No se pudo: ' + entry.error + '. Revisa en Five9 si tienes permiso para este cambio.'; ag.err = true;
+    }).then(function () {
+      ag.pending = null;
+      if (av.id !== 'demo') addRelLog(entry);
+      if (!stopped) safeTick();
+      renderAgentCard(true);
+    });
+  }
+
+  // Conecta os canais que faltam: os que já estão em Listo + os do cadastro que faltam (availableChannels)
+  function activateChannels(id) {
+    var av = agentView(id);
+    if (!av || mem.ag.pending) return;
+    var block = channelBlock(av);
+    var missing = av.channels.filter(function (c) { return !c.on; }).map(function (c) { return c.ch; });
+    if (block || !missing.length) { mem.ag.msg = block || 'Ya tiene todos sus canales conectados.'; mem.ag.err = !!block; renderAgentCard(true); return; }
+    if (id === 'demo') {
+      agentAction(av, 'canales', missing, function () { return new Promise(function (res) { setTimeout(res, 600); }); },
+        function () { av.channels.forEach(function (c) { c.on = true; }); av.st = { emoji: '🟢', text: 'Listo · disponible', since: Date.now() }; });
+      return;
+    }
+    var f = five9();
+    var target = av.ready.filter(function (ch) { return av.allowed.indexOf(ch) >= 0; }).concat(missing);
+    var url = window.Five9.Properties.getHost() + '/supervisors/' + f.C.SupervisorId + '/agents/' + encodeURIComponent(id) + '/presence';
+    agentAction(av, 'canales', missing, function () { return apiAjax('PUT', url, { readyChannels: target }); });
+  }
+
+  // Ativa habilidades: o Five9 recebe a lista completa das que devem ficar ativas (as ativas de agora + as novas).
+  // Nenhuma habilidade ativa é desativada.
+  function activateSkills(id, skillIds) {
+    var av = agentView(id);
+    if (!av || mem.ag.pending) return;
+    var want = {};
+    skillIds.forEach(function (s) { want[String(s)] = true; });
+    var adding = av.skills.filter(function (s) { return !s.active && want[s.id]; });
+    if (!adding.length) { mem.ag.msg = 'Esa habilidad ya está activa.'; mem.ag.err = false; renderAgentCard(true); return; }
+    var names = adding.map(function (s) { return s.name; });
+    var target = av.skills.filter(function (s) { return s.active || want[s.id]; }).map(function (s) { return s.id; });
+    if (id === 'demo') {
+      agentAction(av, 'habilidades', names, function () { return new Promise(function (res) { setTimeout(res, 600); }); },
+        function () { av.skills.forEach(function (s) { if (want[s.id]) s.active = true; }); });
+      return;
+    }
+    var f = five9();
+    var url = window.Five9.Properties.getHost() + '/supervisors/' + f.C.SupervisorId + '/agents/' + encodeURIComponent(id) + '/active_skills';
+    agentAction(av, 'habilidades', names, function () { return apiAjax('PUT', url, target); }, function (resp) {
+      // como a própria tela: a resposta traz os ids ativos; o modelo da página é atualizado com eles
+      var on = Array.isArray(resp) ? resp.map(String) : target;
+      var model = f.S.Agent(id);
+      if (model && model.get && model.set) {
+        model.set('skills', (model.get('skills') || []).map(function (s) {
+          var c = {}; Object.keys(s).forEach(function (k) { c[k] = s[k]; }); c.active = on.indexOf(String(s.id)) >= 0; return c;
+        }));
+      }
+    });
+  }
+
+  // Linhas da seção "Cambios hechos hoy desde el panel" (e simulações da fase 2)
+  function changeText(r) {
+    var list = r.kind === 'habilidades' ? (r.skills || []).join(', ') : (r.channels || []).map(label).join(', ');
+    if (r.result === 'sim') return { emoji: '🧪', action: 'Simulación', text: list + ' · simulación: se religarían (no se envió nada)' };
+    if (r.result === 'error') return { emoji: '⚠️', action: r.kind === 'habilidades' ? 'Activar habilidades' : 'Conectar canales', text: list + ' · error' + (r.error ? ' (' + r.error + ')' : '') };
+    if (r.kind === 'habilidades') return { emoji: '🧩', action: 'Activar habilidades', text: ((r.skills || []).length === 1 ? 'habilidad activada: ' : 'habilidades activadas: ') + list };
+    if (r.manual) return { emoji: '🔌', action: 'Conectar canales', text: 'canales conectados: ' + list };
+    return { emoji: '🔁', action: 'Religar (automático, versión anterior)', text: list + ' · ' + (r.result === 'stop' ? 'dejó de intentar' : 'religados') };
+  }
+
   function relRows() {
     return mem.rel.log.slice().reverse().map(function (r, i) {
-      var res = REL_RESULT[r.result] || ['•', r.result];
-      return {
-        id: r.id, key: 'r|' + r.at + '|' + r.id + '|' + i, emoji: res[0], name: r.name,
-        detail: (r.channels || []).map(label).join(', ') + ' · ' + res[1] + (r.error ? ' (' + r.error + ')' : ''),
-        time: fmtClock(r.at), tip: fmtTime(r.at)
-      };
+      var t = changeText(r);
+      return { id: r.id, key: 'r|' + r.at + '|' + r.id + '|' + i, emoji: t.emoji, name: r.name, detail: t.text, time: fmtClock(r.at), tip: fmtTime(r.at) + ' · ' + t.action };
     });
   }
 
@@ -1255,7 +1309,7 @@
     '.panel.min.ticking .title{display:none}',
     '@keyframes flash{50%{opacity:.25}}',
     '.pill{flex-shrink:0;min-width:22px;padding:1px 7px;border-radius:10px;text-align:center;font-weight:600}',
-    '.p-canal{background:#e5534b;color:#fff}.p-libre{background:#2ea043;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidad{background:#6e7bf2;color:#fff}.p-historial{background:#3d4b5c;color:#e6edf3}.p-acuerdo{background:#1f9fb4;color:#fff}.p-cola{background:#db6d28;color:#fff}.p-religado{background:#2ea043;color:#fff}',
+    '.p-canal{background:#e5534b;color:#fff}.p-libre{background:#2ea043;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidad{background:#6e7bf2;color:#fff}.p-historial{background:#3d4b5c;color:#e6edf3}.p-acuerdo{background:#1f9fb4;color:#fff}.p-cola{background:#db6d28;color:#fff}.p-cambios{background:#2ea043;color:#fff}',
     '.zero{background:#2f3d4c;color:#8fa3b8}',
     '.pill.hide{display:none}',
     '.hbtn{flex-shrink:0;cursor:pointer;padding:2px 3px;font-size:14px;line-height:1;color:#c9d6e3;opacity:.85;border-radius:4px}',
@@ -1286,15 +1340,13 @@
     '.row.hint{cursor:default;border-left-color:transparent}.row.hint .d{white-space:normal;color:#8fa3b8;font-size:11px}',
     '.row.wrap .d{white-space:normal}',
     '.row.action{cursor:pointer}.row.action .d{color:#58a6ff}.row.action:hover .d{text-decoration:underline}',
-    '.r-cola{border-left-color:#db6d28}.r-religado{border-left-color:#2ea043}',
+    '.r-cola{border-left-color:#db6d28}.r-cambios{border-left-color:#2ea043}',
     '.row.over{border-left-color:#e5534b;background:rgba(229,83,75,.12)}.row.over .t{color:#ff7b72;font-weight:700}',
     '.row.h-over .t{color:#ff7b72;font-weight:600}',
     '.relbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 10px 6px 24px}',
     '.relbar .rhint{flex-basis:100%;color:#8fa3b8;font-size:11px;line-height:1.35;margin-top:2px}',
     '.chip.on.rel-off{background:#3d4b5c;border-color:#3d4b5c;color:#e6edf3}',
     '.chip.on.rel-sim{background:#1f6feb;border-color:#1f6feb;color:#fff}',
-    '.chip.on.rel-auto{background:#2ea043;border-color:#2ea043;color:#fff}',
-    '.chip.confirm{background:#2ea043;border-color:#2ea043;color:#fff;font-weight:600}',
     '.search{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;padding:6px 10px;background:#16202b;border-bottom:1px solid #2f3d4c}',
     '.search input{flex:1;min-width:0;background:#1f2b38;color:#e6edf3;border:1px solid #2f3d4c;border-radius:4px;padding:5px 8px;font-size:12px;outline:none}',
     '.search input:focus{border-color:#1f6feb}',
@@ -1380,7 +1432,30 @@
     '.toast .x{margin-left:auto;cursor:pointer;color:#8fa3b8}',
     '.t-canal{border-left-color:#e5534b}.t-pausa{border-left-color:#d29922}.t-habilidad{border-left-color:#6e7bf2}.t-info{border-left-color:#8fa3b8}',
     '.t-vm{border-left-color:#1f9fb4}.t-vmwarn{border-left-color:#d29922;background:#3a2f12}.t-vmlate{border-left-color:#e5534b;background:#3a1d1d}',
-    '.t-pausalarga{border-left-color:#e5534b;background:#3a1d1d}.t-cola{border-left-color:#db6d28;background:#3a2a12}.t-religa{border-left-color:#2ea043}',
+    '.t-pausalarga{border-left-color:#e5534b;background:#3a1d1d}.t-cola{border-left-color:#db6d28;background:#3a2a12}.t-religa{border-left-color:#2ea043}.t-habilok{border-left-color:#6e7bf2}',
+    // ficha do técnico (clique num técnico): canais e habilidades, com os botões para ativar
+    '.agc .agh{display:flex;align-items:center;gap:8px}',
+    '.agc .agh h3{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.agc .agh .x{cursor:pointer;color:#8fa3b8;padding:0 4px;font-size:14px}',
+    '.agc .agh .x:hover{color:#e6edf3}',
+    '.agc .fn{color:#8fa3b8;font-size:11px;margin-top:-6px}',
+    '.agc .agst{color:#c9d6e3}',
+    '.agc .ags{display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid #2f3d4c}',
+    '.agc .agt{font-weight:600;color:#c9d6e3}',
+    '.agc .chs{display:flex;flex-wrap:wrap;gap:4px}',
+    '.agc .ch{padding:2px 8px;border-radius:10px;font-size:11px;border:1px solid #2f3d4c;background:#16202b;color:#c9d6e3}',
+    '.agc .ch.off{border-color:#e5534b;color:#ff7b72}',
+    '.agc .ags > button{align-self:flex-start}',
+    '.agc .agsk{display:flex;flex-direction:column;max-height:260px;overflow:auto;border:1px solid #2f3d4c;border-radius:6px;background:#16202b}',
+    '.agc .skr{display:flex;align-items:center;gap:6px;padding:4px 8px;font-size:11.5px;color:#c9d6e3}',
+    '.agc .skr + .skr{border-top:1px solid #1f2b38}',
+    '.agc .skr .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.agc .skr .lv{color:#8fa3b8}',
+    '.agc .skr .ok{color:#7ee787;font-size:11px}',
+    '.agc .skr.off .nm{color:#ff7b72}',
+    '.agc .skr button{padding:2px 10px;font-size:11px;background:#6e7bf2;color:#fff}',
+    '.agc .agconf{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:#ffd866}',
+    '.res{cursor:pointer}.res:hover{background:#1f2b38}',
     '.rep .sum{margin:0;max-height:240px;white-space:pre-wrap;word-break:break-word;background:#16202b;border:1px solid #2f3d4c;border-radius:6px;padding:8px;color:#c9d6e3;font-size:11.5px;line-height:1.45}',
     '.rep .dl{display:flex;flex-direction:column;gap:6px}',
     '.rep .dl button{text-align:left}'
@@ -1396,7 +1471,8 @@
     { kind: 'historial', title: 'Pausas finalizadas hoy', pill: false },
     { kind: 'habilidad', title: 'Con habilidades inactivas', pill: true, filter: 'select' }
   ];
-  if (RELIGAR) SECTIONS.push({ kind: 'religado', title: 'Canales religados hoy (fase 2)', pill: false });
+  // Mudanças feitas pela ficha dos técnicos (e simulações da fase 2). Sem fase 2, só aparece quando há alguma.
+  SECTIONS.push({ kind: 'cambios', title: RELIGAR ? 'Cambios desde el panel y simulación (hoy)' : 'Cambios hechos hoy desde el panel', pill: false, hideEmpty: !RELIGAR });
   // Acordos configurados: seção no topo, com a pílula dos correios de voz pendentes (só aparece quando há).
   if (ACUERDOS.length) {
     SECTIONS.unshift({
@@ -1429,7 +1505,6 @@
     els.panel = el('div', 'panel' + (mem.ui.min ? ' min' : '') + (mem.ui.noAnim ? ' still' : ''));
     var head = els.head = el('div', 'head');
     els.title = el('span', 'title', 'Vigía Five9');
-    els.title.title = 'Vigía Five9 \u00b7 fase 1: solo avisa, no modifica nada en Five9';
     head.appendChild(els.title);
     els.ticker = el('span', 'ticker');
     head.appendChild(els.ticker);
@@ -1484,7 +1559,7 @@
         els.filters[s.kind] = { bar: el('div', 'filters none'), mode: s.filter, sig: null };
         els.body.appendChild(els.filters[s.kind].bar);
       }
-      if (s.kind === 'religado') { els.relBar = el('div', 'relbar'); els.body.appendChild(els.relBar); updateRelBar(); }
+      if (s.kind === 'cambios' && RELIGAR) { els.relBar = el('div', 'relbar'); els.body.appendChild(els.relBar); updateRelBar(); }
       els.body.appendChild(list);
       applySection(s.kind);
     });
@@ -1492,7 +1567,7 @@
     els.footText = el('span');
     els.foot.appendChild(els.footText);
     var repLink = el('span', 'flink', '📊 Informe del día (Excel)');
-    repLink.title = 'Resumen del día y descarga de pausas' + (ACUERDOS.length ? ', buzones de voz y llamadas por día' : '') + (RELIGAR ? ' y canales religados' : '');
+    repLink.title = 'Resumen del día y descarga de pausas' + (ACUERDOS.length ? ', buzones de voz y llamadas por día' : '') + ' y cambios hechos desde el panel';
     repLink.addEventListener('click', openDayReport);
     els.foot.appendChild(repLink);
     var fbLink = el('span', 'flink', '📝 ¿Algo falla o tienes una idea? Envíanos un comentario');
@@ -1504,6 +1579,7 @@
     els.panel.appendChild(els.burst);
     buildFeedback();
     buildDayReport();
+    buildAgentCard();
     shadow.appendChild(els.panel);
 
     els.toasts = el('div', 'toasts');
@@ -1627,10 +1703,12 @@
       if (!showAll && f.skills.length > list.length) {
         var more = el('span', 'sk more', '+' + (f.skills.length - list.length) + ' habilidades más');
         more.title = 'Ver todas las habilidades de ' + f.name;
-        more.addEventListener('click', function () { mem.expanded[f.id] = true; renderSearch(mem.lastSnap); });
+        more.addEventListener('click', function (ev) { ev.stopPropagation(); mem.expanded[f.id] = true; renderSearch(mem.lastSnap); });
         box2.appendChild(more);
       }
       r.appendChild(box2);
+      r.title = 'Clic para abrir la ficha: canales y habilidades';
+      r.addEventListener('click', function () { openAgentCard(f.id); });
       box.appendChild(r);
     });
   }
@@ -1693,6 +1771,7 @@
   function openFeedback() {
     if (mem.ui.min) toggleMin();
     if (els.rep) els.rep.classList.remove('show');
+    closeAgentCard();
     els.panel.classList.add('fb-open');
     els.fb.classList.add('show');
     els.fbMsg.textContent = '';
@@ -1763,11 +1842,9 @@
         (mem.vm.lastOkAt ? ' · revisado ' + new Date(mem.vm.lastOkAt).toLocaleTimeString('es-ES') : '') +
         (mem.vm.error || mem.catalog.error ? ' · error: ' + (mem.vm.error || mem.catalog.error) : ''));
     }
-    if (RELIGAR) {
-      var cnt = {};
-      mem.rel.log.forEach(function (r) { cnt[r.result] = (cnt[r.result] || 0) + 1; });
-      extra.push('Fase 2: modo ' + relMode() + ' · hoy ' + (cnt.ok || 0) + ' religados, ' + (cnt.error || 0) + ' errores, ' + (cnt.sim || 0) + ' simulados');
-    }
+    var cc = changeCounts();
+    extra.push('Cambios desde el panel hoy: ' + cc.canales + ' canales conectados, ' + cc.habilidades + ' activaciones de habilidades, ' + cc.errores + ' errores' +
+      (RELIGAR ? ' · simulación de la fase 2: ' + (relMode() === 'sim' ? 'activa' : 'apagada') + ', ' + cc.sim + ' simulados' : ''));
     Array.prototype.splice.apply(lines, [4, 0].concat(extra));
     return lines.join('\n');
   }
@@ -1844,7 +1921,7 @@
     [['pausas', '⬇️ Pausas de hoy (técnico, tipo, inicio, fin, duración, límite)', true],
       ['buzones', '⬇️ Buzones de voz de hoy (llegada, cola, estado, minutos hasta procesar)', ACUERDOS.length > 0],
       ['dias', '⬇️ Llamadas y buzones de voz por día (acuerdos)', ACUERDOS.length > 0],
-      ['religados', '⬇️ Canales religados hoy (fase 2)', RELIGAR]].forEach(function (b) {
+      ['cambios', '⬇️ Cambios hechos hoy desde el panel (canales y habilidades)', true]].forEach(function (b) {
       if (!b[2]) return;
       var btn = el('button', null, b[1]);
       btn.addEventListener('click', function () { downloadReport(b[0]); });
@@ -1867,6 +1944,7 @@
   function openDayReport() {
     if (mem.ui.min) toggleMin();
     closeFeedback();
+    closeAgentCard();
     els.panel.classList.add('fb-open');
     els.rep.classList.add('show');
     els.repMsg.textContent = '';
@@ -1914,12 +1992,21 @@
         (a && a.range !== 'CURRENT_DAY' ? '. Para el día completo, pon el filtro de Five9 en «Día».' : ''));
       lines.push('  Buzones de voz: ' + s.buzones + ' · ' + s.pendientes + ' pendientes' + (s.medidos ? ' · ' + s.aTiempo + ' de ' + s.medidos + ' devueltos a tiempo · media ' + Math.round(s.minutos / s.medidos) + ' min' : ''));
     });
-    if (RELIGAR) {
-      var ok = mem.rel.log.filter(function (r) { return r.result === 'ok'; }).length;
-      lines.push('');
-      lines.push('Canales religados hoy: ' + ok + ' · modo ' + ({ off: 'apagado', sim: 'simulación', auto: 'automático' })[relMode()]);
-    }
+    var cc = changeCounts();
+    lines.push('');
+    lines.push('Cambios desde el panel: ' + cc.canales + ' veces canales conectados · ' + cc.habilidades + ' veces habilidades activadas' + (cc.errores ? ' · ' + cc.errores + ' errores' : ''));
+    if (RELIGAR) lines.push('Simulación de religar canales: ' + (relMode() === 'sim' ? 'activa' : 'apagada') + ' · ' + cc.sim + ' simulados hoy');
     return lines.join('\n');
+  }
+
+  function changeCounts() {
+    var c = { canales: 0, habilidades: 0, errores: 0, sim: 0 };
+    mem.rel.log.forEach(function (r) {
+      if (r.result === 'sim') c.sim++;
+      else if (r.result === 'error') c.errores++;
+      else if (r.result === 'ok' && r.manual) c[r.kind === 'habilidades' ? 'habilidades' : 'canales']++;
+    });
+    return c;
   }
 
   function csvCell(v) { v = v == null ? '' : String(v); return /[;"\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
@@ -1954,10 +2041,13 @@
           rows.push([p[2] + '/' + p[1] + '/' + p[0], r.nombre, c ? c.total : '', c ? c.handled : '', c ? c.abandoned : '', r.buzones, r.medidos, r.aTiempo, r.medidos ? csvNum(r.minutos / r.medidos) : '']);
         });
       });
-    } else if (kind === 'religados') {
-      rows.push(['Fecha', 'Hora', 'Técnico', 'Canales', 'Resultado', 'Detalle']);
+    } else if (kind === 'cambios' || kind === 'religados') {
+      rows.push(['Fecha', 'Hora', 'Técnico', 'Acción', 'Canales o habilidades', 'Resultado', 'Error']);
       mem.rel.log.forEach(function (r) {
-        rows.push([fmtDate(r.at), fmtTime(r.at), r.name, (r.channels || []).map(label).join(', '), (REL_RESULT[r.result] || ['', r.result])[1], r.error || '']);
+        var t = changeText(r);
+        rows.push([fmtDate(r.at), fmtTime(r.at), r.name, t.action,
+          r.kind === 'habilidades' ? (r.skills || []).join(', ') : (r.channels || []).map(label).join(', '),
+          r.result === 'sim' ? 'Simulación (no se envió nada)' : r.result === 'error' ? 'Error' : 'Hecho', r.error || '']);
       });
     }
     return rows;
@@ -1984,16 +2074,154 @@
     return { file: name, rows: rows.length - 1 };
   }
 
+  // ---------- ficha do técnico (clique num técnico em qualquer lista ou na busca) ----------
+  // Mostra estado, canais e habilidades, com os botões para conectar os canais que faltam e ativar
+  // habilidades inativas. Cobre o painel como o quadro do 📝. É refeita só quando algo muda.
+  function buildAgentCard() {
+    var o = els.ag = el('div', 'fbk agc');
+    o.addEventListener('click', function (ev) { if (ev.target === o) closeAgentCard(); });   // clique fora da caixa fecha
+    els.agBox = el('div', 'box');
+    o.appendChild(els.agBox);
+    els.panel.appendChild(o);
+  }
+
+  function openAgentCard(id, rowKey) {
+    if (!id) return;
+    if (mem.ui.min) toggleMin();
+    closeFeedback();
+    if (els.rep) els.rep.classList.remove('show');
+    mem.ag = { id: String(id), rowKey: rowKey || null, pending: null, msg: null, err: false, confirmAll: false, sig: null };
+    els.panel.classList.add('fb-open');
+    els.ag.classList.add('show');
+    renderAgentCard(true);
+    els.ag.scrollTop = 0;
+  }
+
+  function closeAgentCard() {
+    if (!els.ag || !els.ag.classList.contains('show')) return;
+    els.ag.classList.remove('show');
+    els.panel.classList.remove('fb-open');
+    mem.ag.id = null;
+  }
+
+  function renderAgentCard(force) {
+    var ag = mem.ag;
+    if (!els.ag || !ag.id || !els.ag.classList.contains('show')) return;
+    var av = agentView(ag.id);
+    var sig = JSON.stringify([av && [av.st.text, av.st.since, av.kind, av.onCall, av.channels, av.skills], ag.pending, ag.msg, ag.err, ag.confirmAll, !!mem.seen[ag.rowKey]]);
+    if (!force && sig === ag.sig) return;
+    ag.sig = sig;
+    var box = els.agBox;
+    box.textContent = '';
+    var closeBtn = function () { var b = el('button', 'pri', 'Cerrar'); b.addEventListener('click', closeAgentCard); return b; };
+    if (!av) {
+      box.appendChild(el('h3', null, 'Técnico no encontrado'));
+      box.appendChild(el('div', 'hint', 'Ya no aparece en tu vista de Five9.'));
+      var bb = el('div', 'btns'); bb.appendChild(closeBtn()); box.appendChild(bb);
+      return;
+    }
+    var head = el('div', 'agh');
+    head.appendChild(el('span', 'emo' + (av.st.anim ? ' a-' + av.st.anim : ''), av.st.emoji));
+    head.appendChild(el('h3', null, av.name));
+    var x = el('span', 'x', '✕'); x.title = 'Cerrar'; x.addEventListener('click', closeAgentCard);
+    head.appendChild(x);
+    box.appendChild(head);
+    if (av.fullName && norm(av.fullName) !== norm(av.name)) box.appendChild(el('div', 'fn', av.fullName));
+    box.appendChild(el('div', 'agst', av.st.text + (av.st.since && av.st.since <= Date.now() ? ' · desde las ' + fmtClock(av.st.since) : '')));
+
+    // Canais do cadastro: ✅ conectado, ❌ desconectado
+    var cs = el('div', 'ags');
+    cs.appendChild(el('div', 'agt', 'Canales'));
+    var chips = el('div', 'chs');
+    if (!av.channels.length) chips.appendChild(el('span', 'ch', 'Sin canales en su ficha'));
+    av.channels.forEach(function (c) {
+      var s = el('span', 'ch' + (c.on ? '' : ' off'), (c.on ? '✅ ' : '❌ ') + label(c.ch));
+      s.title = c.on ? 'Conectado' : 'Desconectado';
+      chips.appendChild(s);
+    });
+    cs.appendChild(chips);
+    var missing = av.channels.filter(function (c) { return !c.on; });
+    var block = channelBlock(av);
+    if (block) cs.appendChild(el('div', 'hint', block));
+    else if (missing.length) {
+      var cb = el('button', 'pri', ag.pending === 'canales' ? 'Conectando…' : '🔌 Conectar ' + missing.map(function (c) { return label(c.ch); }).join(', '));
+      cb.title = 'Vuelve a conectar en Five9 los canales que le faltan, como «Cambiar de estado». No cambia nada más.';
+      cb.disabled = !!ag.pending;
+      cb.addEventListener('click', function () { activateChannels(av.id); });
+      cs.appendChild(cb);
+    } else if (av.channels.length) cs.appendChild(el('div', 'hint', 'Tiene todos sus canales conectados.'));
+    box.appendChild(cs);
+
+    // Habilidades: inativas primeiro, cada uma com "Activar"
+    var on = av.skills.filter(function (s) { return s.active; }), off = av.skills.filter(function (s) { return !s.active; });
+    var hs = el('div', 'ags');
+    hs.appendChild(el('div', 'agt', 'Habilidades · ' + on.length + (on.length === 1 ? ' activa' : ' activas') + (off.length ? ' · ' + off.length + (off.length === 1 ? ' inactiva' : ' inactivas') : '')));
+    if (!av.skills.length) hs.appendChild(el('div', 'hint', 'Sin habilidades asignadas.'));
+    if (off.length > 1) {
+      if (ag.confirmAll) {
+        var cf = el('div', 'agconf');
+        cf.appendChild(el('span', null, '¿Activar las ' + off.length + ' habilidades inactivas?'));
+        var yes = el('button', 'pri', '✔ Sí, activar todas');
+        yes.disabled = !!ag.pending;
+        yes.addEventListener('click', function () { ag.confirmAll = false; activateSkills(av.id, off.map(function (s) { return s.id; })); });
+        var no = el('button', null, 'Cancelar');
+        no.addEventListener('click', function () { ag.confirmAll = false; renderAgentCard(true); });
+        cf.appendChild(yes); cf.appendChild(no);
+        hs.appendChild(cf);
+      } else {
+        var all = el('button', null, '🧩 Activar todas las inactivas (' + off.length + ')');
+        all.disabled = !!ag.pending;
+        all.addEventListener('click', function () { ag.confirmAll = true; renderAgentCard(true); });
+        hs.appendChild(all);
+      }
+    }
+    if (av.skills.length) {
+      var list = el('div', 'agsk');
+      sortSkills(off).concat(sortSkills(on)).forEach(function (s) {
+        var r = el('div', 'skr' + (s.active ? '' : ' off'));
+        var nm = el('span', 'nm', s.name); nm.title = s.name; r.appendChild(nm);
+        if (s.level) r.appendChild(el('span', 'lv', 'P' + s.level));
+        if (s.active) r.appendChild(el('span', 'ok', 'activa'));
+        else {
+          var b = el('button', null, ag.pending === 'habilidades' ? '…' : 'Activar');
+          b.title = 'Activa esta habilidad en Five9, como «Ver/Editar habilidades». Las demás no cambian.';
+          b.disabled = !!ag.pending;
+          b.addEventListener('click', function () { activateSkills(av.id, [s.id]); });
+          r.appendChild(b);
+        }
+        list.appendChild(r);
+      });
+      hs.appendChild(list);
+    }
+    box.appendChild(hs);
+
+    if (ag.msg) box.appendChild(el('div', 'msg' + (ag.err ? ' err' : ''), ag.msg));
+    box.appendChild(el('div', 'hint', av.id === 'demo'
+      ? 'Técnico de demostración: los botones no cambian nada en Five9.'
+      : 'Los cambios se hacen en Five9 con tu usuario, como «Cambiar de estado» y «Ver/Editar habilidades», y quedan anotados en «Cambios hechos hoy desde el panel». El Vigía nunca desactiva habilidades ni cambia pausas.'));
+    var btns = el('div', 'btns');
+    if (ag.rowKey) {
+      var seen = el('button', null, mem.seen[ag.rowKey] ? '👁️ Quitar «visto»' : '👁️ Marcar como visto');
+      seen.title = 'Atenúa la línea en tu panel (solo para ti)';
+      seen.addEventListener('click', function () {
+        if (mem.seen[ag.rowKey]) delete mem.seen[ag.rowKey]; else mem.seen[ag.rowKey] = true;
+        safeTick(); renderAgentCard(true);
+      });
+      btns.appendChild(seen);
+    }
+    btns.appendChild(closeBtn());
+    box.appendChild(btns);
+  }
+
   function supportsPip() {
     return ('documentPictureInPicture' in window) && loadJson('vigiaFive9.forcePopup', 0) !== 1;
   }
 
   function updateButtons() {
     var mode = relMode();
-    els.title.textContent = 'Vigía Five9' + (mode === 'auto' ? ' · 🔁' : mode === 'sim' ? ' · 🧪' : '');
-    els.title.title = mode === 'auto' ? 'Vigía Five9 \u00b7 fase 2: religa canales automáticamente'
-      : mode === 'sim' ? 'Vigía Five9 \u00b7 fase 2 en simulación: solo muestra a quién religaría'
-        : 'Vigía Five9 \u00b7 fase 1: solo avisa, no modifica nada en Five9';
+    els.title.textContent = 'Vigía Five9' + (mode === 'sim' ? ' · 🧪' : '');
+    els.title.title = 'Vigía Five9 \u00b7 solo avisa; cambia algo en Five9 únicamente cuando tú lo pides en la ficha de un técnico' +
+      (mode === 'sim' ? '\nSimulación de religar canales activa: solo muestra a quién religaría' : '');
     els.animBtn.textContent = mem.ui.noAnim ? '💤' : '✨';
     els.animBtn.title = mem.ui.noAnim ? 'Animaciones desactivadas: clic para activarlas' : 'Animaciones activadas: clic para desactivarlas';
     els.soundBtn.textContent = mem.ui.mute ? '🔕' : '🔔';
@@ -2037,46 +2265,29 @@
     els.secHeads[kind].arrow.textContent = closed ? '▸' : '▾';
     els.lists[kind].style.display = closed ? 'none' : '';
     if (els.filters[kind]) els.filters[kind].bar.style.display = closed ? 'none' : '';
-    if (kind === 'religado' && els.relBar) els.relBar.style.display = closed ? 'none' : '';
+    if (kind === 'cambios' && els.relBar) els.relBar.style.display = closed ? 'none' : '';
   }
 
-  // ---------- fase 2: escolha do modo (Apagado, Simulación, Automático) ----------
-  // "Automático" pede uma confirmação no próprio painel antes de valer.
+  // ---------- fase 2: simulação de religar canais (Apagado ou Simulación) ----------
   function updateRelBar() {
     var bar = els.relBar;
     if (!bar) return;
     var mode = relMode();
     bar.textContent = '';
-    bar.appendChild(el('span', 'flabel', 'Religar canales:'));
-    [['off', '⏹ Apagado'], ['sim', '🧪 Simulación'], ['auto', '🔁 Automático']].forEach(function (m) {
+    bar.appendChild(el('span', 'flabel', 'Simular religar canales:'));
+    [['off', '⏹ Apagado'], ['sim', '🧪 Simulación']].forEach(function (m) {
       var c = el('span', 'chip' + (mode === m[0] ? ' on rel-' + m[0] : ''), m[1]);
-      c.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        if (m[0] === 'auto' && mode !== 'auto') { mem.relConfirm = true; updateRelBar(); return; }
-        setRelMode(m[0]);
-      });
+      c.addEventListener('click', function (ev) { ev.stopPropagation(); setRelMode(m[0]); });
       bar.appendChild(c);
     });
-    if (mem.relConfirm) {
-      var ok = el('span', 'chip confirm', '✔ Sí, religar de verdad');
-      ok.addEventListener('click', function (ev) { ev.stopPropagation(); setRelMode('auto'); });
-      var no = el('span', 'chip', 'Cancelar');
-      no.addEventListener('click', function (ev) { ev.stopPropagation(); mem.relConfirm = false; updateRelBar(); });
-      bar.appendChild(ok); bar.appendChild(no);
-    }
-    var hint = mem.relConfirm
-      ? 'En modo automático el Vigía cambia el estado en Five9: vuelve a conectar los canales de quien esté en Listo sin todos sus canales. Nunca toca pausas ni llamadas. Mejor que lo active un solo coordenador por turno.'
-      : mode === 'auto' ? 'Activo: religa los canales de quien esté en Listo sin todos sus canales (pasados 15 s, más una espera de hasta 20 s). Máximo 3 intentos en 30 min por técnico.'
-        : mode === 'sim' ? 'Simulación: muestra a quién religaría, sin cambiar nada en Five9.'
-          : 'Apagado: solo avisa, como en la fase 1.';
-    bar.appendChild(el('div', 'rhint', hint));
+    bar.appendChild(el('div', 'rhint', mode === 'sim'
+      ? 'Simulación: anota a quién religaría los canales, sin cambiar nada en Five9. Para conectarlos de verdad, haz clic en el técnico.'
+      : 'Apagado. Para conectar los canales de un técnico, haz clic en él y usa su ficha.'));
   }
 
   function setRelMode(m) {
-    mem.relConfirm = false;
-    if (m === 'off') delete mem.ui.religar; else mem.ui.religar = m;
+    if (m === 'sim') mem.ui.religar = 'sim'; else delete mem.ui.religar;
     saveUi();
-    mem.rel.episode = {};
     updateRelBar();
     updateButtons();
     safeTick();
@@ -2165,7 +2376,7 @@
         };
       }),
       canal: snap.channels.map(function (c) {
-        return { id: c.id, key: 'c|' + c.id + '|' + c.key, emoji: '🔌', name: c.name, detail: 'sin ' + c.missing.map(label).join(', ') + (c.onCall ? ' (en llamada)' : '') + relNote(c, now), time: fmtElapsed(now - c.since) };
+        return { id: c.id, key: 'c|' + c.id + '|' + c.key, emoji: '🔌', name: c.name, detail: 'sin ' + c.missing.map(label).join(', ') + (c.onCall ? ' (en llamada)' : '') + relNote(c), time: fmtElapsed(now - c.since) };
       }),
       // livres há mais tempo primeiro
       libre: snap.free.slice().sort(function (a, b) { return a.since - b.since; }).map(function (x) {
@@ -2195,7 +2406,7 @@
             (over ? '\n⏱️ ' + Math.floor((dur - lim * 60000) / 60000) + ' min sobre el límite de ' + lim + ' min' : '')
         };
       }),
-      religado: RELIGAR ? relRows() : [],
+      cambios: relRows(),
       habilidad: snap.skills.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (s) {
         var names = s.skills.map(String).filter(function (n, i, a) { return a.indexOf(n) === i; });
         return { id: s.id, key: 's|' + s.id + '|' + s.key, emoji: '🧩', name: s.name, detail: s.skills.length + ' inactiva(s): ' + s.skills.join(', '), tip: s.skills.join('\n'), groups: names };
@@ -2205,6 +2416,12 @@
     SECTIONS.forEach(function (s) {
       var list = els.lists[s.kind];
       var allItems = rows[s.kind];
+      if (s.hideEmpty) {   // seção que só aparece quando tem algo
+        var hidden = !allItems.length;
+        els.secHeads[s.kind].head.style.display = hidden ? 'none' : '';
+        if (hidden) { list.style.display = 'none'; return; }
+        applySection(s.kind);
+      }
       var items = filterRows(s.kind, allItems);
       var filtered = items !== allItems;
       // acordo: o número é o de correios de voz pendentes (as linhas incluem chamadas e resumo)
@@ -2228,8 +2445,10 @@
         r.appendChild(nm);
         var d = el('span', 'd', it.detail); if (it.tip) d.title = it.tip; r.appendChild(d);
         if (it.time) r.appendChild(el('span', 't', it.time));
+        if (it.id && snap.cfg[it.id]) r.title = 'Clic para abrir la ficha: canales y habilidades';
         r.addEventListener('click', function () {
           if (it.onClick) { it.onClick(); return; }   // linha de ação (ex.: buscar as filas do acordo)
+          if (it.id && mem.lastSnap && mem.lastSnap.cfg[it.id]) { openAgentCard(it.id, it.key); return; }   // técnico: abre a ficha
           if (mem.seen[it.key]) delete mem.seen[it.key]; else mem.seen[it.key] = true;
           r.classList.toggle('seen', !!mem.seen[it.key]);
         });
@@ -2238,8 +2457,9 @@
     });
     els.footText.textContent = snap.loggedIn + ' técnicos conectados: ' + snap.free.length + ' disponibles, ' + snap.busy + ' atendiendo, ' +
       snap.pauses.length + ' en pausa · actualizado ' + new Date(snap.at).toLocaleTimeString('es-ES') +
-      ' · haz clic en un técnico para marcarlo como visto; pasa el ratón por su nombre para ver sus habilidades';
+      ' · haz clic en un técnico para ver su ficha y conectar sus canales o activar sus habilidades; pasa el ratón por su nombre para ver sus habilidades';
     renderSearch(snap);
+    renderAgentCard(false);
   }
 
   function toast(kind, text) {
@@ -2368,6 +2588,7 @@
     checkPauseLimits(snap);   // antes de raiseEvents: pausas já longas na primeira leitura não avisam
     raiseEvents(snap);
     checkQueues(f, snap);
+    ensureRelLog(f.C);        // registro do dia das mudanças feitas pela ficha
     religar(f, snap);
     if (ACUERDOS.length) {
       loadCatalog(f.C);
@@ -2423,7 +2644,9 @@
       limitesPausa: PAUSE_LIMITS.map(function (p) { return p.label + '=' + p.min; }).join(', '),
       pausasSobreLimite: mem.lastSnap ? mem.lastSnap.pauses.filter(function (p) { return p.over; }).length : null,
       colasSinTecnicos: mem.queues.length,
-      religar: RELIGAR ? { modo: relMode(), hoy: mem.rel.log.length, pendientes: Object.keys(mem.rel.pending).length } : 'no habilitado en el paquete'
+      cambiosHoy: changeCounts(),
+      fichaAbierta: !!mem.ag.id,
+      simulacion: RELIGAR ? relMode() : 'no habilitada en el paquete'
     };
   }
 
@@ -2454,9 +2677,19 @@
       playSound('queue', true);
       return 'demo: cola sin técnicos libres';
     }
-    if (/religar/i.test(reason)) {     // fase 2, sem enviar nada
-      toast('religa', '🔁 Canales religados: tecnico.demo (Correo de voz) (demostración, no se envió nada)');
-      return 'demo: religar (no envía nada)';
+    if (/ficha/i.test(reason)) {       // ficha de um técnico de demonstração: os botões não enviam nada
+      mem.demoAgent = {
+        id: 'demo', name: 'tecnico.demo', fullName: 'Técnico de demostración', kind: 'ready', onCall: false,
+        st: { emoji: '🔌', text: 'Listo sin Correo de voz, Chat', since: Date.now() - 95000 },
+        ready: ['CALL', 'EMAIL'], allowed: ['CALL', 'VOICE_MAIL', 'CHAT', 'EMAIL'],
+        channels: [{ ch: 'CALL', on: true }, { ch: 'VOICE_MAIL', on: false }, { ch: 'CHAT', on: false }, { ch: 'EMAIL', on: true }],
+        skills: [
+          { id: 'd1', name: 'COLA_DEMO_VOZ', level: 1, active: true }, { id: 'd2', name: 'COLA_DEMO_CHAT', level: 1, active: false },
+          { id: 'd3', name: 'COLA_DEMO_CORREO', level: 2, active: false }, { id: 'd4', name: 'COLA_DEMO_BUZON', level: 2, active: true }
+        ]
+      };
+      openAgentCard('demo');
+      return 'demo: ficha de tecnico.demo (los botones no cambian nada en Five9)';
     }
     var st = reason === 'Listo' ? { emoji: '🎉', msg: '¡De vuelta!', parts: ['🎉', '🎊', '✨'] } : pauseStyle(reason);
     toast(reason === 'Listo' ? 'info' : 'pausa', st.emoji + ' tecnico.demo · ' + (st.msg || reason) + ' (demostración)');
@@ -2478,7 +2711,8 @@
   }
 
   window.__vigiaFive9 = {
-    version: VERSION, phase: RELIGAR ? 2 : 1, stop: stop, status: status, demo: demo,
+    version: VERSION, stop: stop, status: status, demo: demo,
+    ficha: function (id) { openAgentCard(String(id)); },                            // abre a ficha de um técnico (pelo id)
     buscarColas: scanQueues,                                                        // filas dos correios de voz dos acordos
     informe: function (kind) { return kind ? reportData(kind) : reportSummary(); }  // dados do informe do dia, sem baixar
   };

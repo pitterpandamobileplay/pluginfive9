@@ -1,12 +1,12 @@
 # Vigía Five9, fase 1: plano de testes
 
-Versão da extensão: **0.9.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
+Versão da extensão: **0.10.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
 
 **Como preencher:** marque ✅ quando passar e ❌ quando falhar, e anote em **Observação** o que viu. Para os testes de canais, pausas e habilidades, combine antes com **um técnico de teste** que possa mudar de estado quando você pedir.
 
 **Textos esperados:** o painel está em espanhol, então os textos entre aspas abaixo estão em espanhol, como aparecem na tela.
 
-**Lembrete:** a fase 1 só avisa. Se algo mudar no Five9 por causa do Vigía com a fase 2 em ⏹ Apagado ou 🧪 Simulación, isso é um defeito grave (testes G3 e M3). A fase 2 tem testes próprios (seção M), só com um pacote que a inclua.
+**Lembrete:** sozinho, o Vigía só avisa. Ele só pode mudar algo no Five9 quando o coordenador aperta um botão na ficha de um técnico (seção M). Qualquer outra mudança causada pelo Vigía, inclusive com a 🧪 Simulación ligada, é um defeito grave (testes G3 e N2). **Os testes da seção M mudam o Five9 de verdade:** faça-os só com o técnico de teste combinado.
 
 ## A. Instalação e login
 | # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
@@ -21,7 +21,7 @@ Versão da extensão: **0.9.0**. Como instalar: [extensao/LEIAME.md](../extensao
 |---|---|---|---|---|---|
 | B1 | Minimizar | Clicar em — (ou no título "Vigía Five9") | Fica só a barra com os totais; o botão vira ▢. Clicar em ▢ restaura | | |
 | B2 | Recolher seção | Clicar no nome de uma seção | A lista some e o total continua ao lado do nome | | |
-| B3 | Marcar como visto | Clicar num técnico | A linha fica apagada; um novo clique desfaz | | |
+| B3 | Marcar como visto | Clicar num técnico, depois em "👁️ Marcar como visto" na ficha | A linha fica apagada; "👁️ Quitar «visto»" desfaz | | |
 | B4 | Total de logados | Comparar o rodapé "… técnicos conectados" com "Todos los técnicos" | Os números batem | | |
 | B5 | Tudo em espanhol | Olhar seções, botões (passar o mouse), avisos e rodapé | Nenhum texto em português ou inglês. Pausas cadastradas em inglês aparecem traduzidas (Meal → Comida, Not Ready → No listo) | | |
 | B6 | Nome original da pausa | Passar o mouse sobre uma pausa "Comida" | A dica mostra `en Five9: "Meal"` | | |
@@ -78,7 +78,7 @@ Versão da extensão: **0.9.0**. Como instalar: [extensao/LEIAME.md](../extensao
 |---|---|---|---|---|---|
 | E1 | Desativar | Desativar uma habilidade do técnico de teste | Ele aparece em "Con habilidades inactivas", com aviso roxo "🧩 …: habilidad(es) desactivada(s) — …" | | |
 | E2 | Reativar | Reativar a habilidade | Ele sai da lista, ou a lista dele diminui | | |
-| E3 | Só aviso | Observar por alguns minutos | O Vigía não reativa nada sozinho | | |
+| E3 | Sem ação sozinho | Observar por alguns minutos sem abrir a ficha | O Vigía não reativa nada sozinho | | |
 
 ## F. Janela própria
 | # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
@@ -98,7 +98,7 @@ Versão da extensão: **0.9.0**. Como instalar: [extensao/LEIAME.md](../extensao
 |---|---|---|---|---|---|
 | G1 | Turno inteiro | Deixar o Vigía aberto durante um turno | O navegador e o Five9 não ficam lentos e o painel não para | | |
 | G2 | Vários coordenadores | Dois ou mais coordenadores usando ao mesmo tempo | Cada um vê o seu painel, sem interferência | | |
-| G3 | Nada muda no Five9 | Comparar o Five9 com e sem o Vigía | O Vigía não muda estado, canal nem habilidade de ninguém | | |
+| G3 | Nada muda sozinho no Five9 | Comparar o Five9 com e sem o Vigía, sem usar os botões da ficha | O Vigía não muda estado, canal nem habilidade de ninguém | | |
 
 ## H. Falhas e sugestões (📝)
 | # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
@@ -162,20 +162,32 @@ Só com um pacote que traga acordos (`acuerdos` em `config.local.json`).
 | L2 | Pausas | Baixar o arquivo de pausas e abrir no Excel | Abre com colunas separadas e acentos corretos; uma linha por pausa, com limite e minutos acima | | |
 | L3 | Correios de voz | Baixar o arquivo de correios de voz | Telefones parciais (ex.: `600****00`), nunca o número completo | | |
 | L4 | Na janela flutuante | Repetir L2 com o painel na janela ⧉ | O download funciona | | |
+| L5 | Mudanças do dia | Depois dos testes da seção M, baixar "⬇️ Cambios hechos hoy desde el panel" | Uma linha por mudança: técnico, ação (Conectar canales / Activar habilidades), canais ou habilidades, resultado e erro | | |
 
-## M. Fase 2: religar canais (só com um pacote com `religarCanales: true`)
+## M. Ficha do técnico
+M1 a M4 só olham. **M5 a M11 mudam o Five9 de verdade:** use só o técnico de teste combinado e confira o resultado na tela do Five9.
+
 | # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
 |---|---|---|---|---|---|
-| M1 | Aparece desligada | Abrir o painel | Seção "Canales religados hoy (fase 2)" no fim, com ⏹ Apagado escolhido. Nada é religado | | |
-| M2 | Pacote sem fase 2 | Pacote sem `religarCanales` | A seção não aparece | | |
-| M3 | Simulación | Escolher 🧪 Simulación; técnico de teste tira um canal | Depois de 15 s + até 20 s: linha "simulación: se religarían" na seção. **O canal continua desligado no Five9** | | |
-| M4 | Sem repetir | F5 depois de N3, com o canal ainda desligado | Nenhuma linha nova de simulação para o mesmo técnico e canais | | |
-| M5 | Automático pede confirmação | Clicar em 🔁 Automático | Aparece "✔ Sí, religar de verdad" e "Cancelar". Cancelar volta ao modo anterior | | |
-| M6 | Religar | Confirmar; técnico de teste tira o Correo de voz | Em até ~35 s o canal volta no Five9; aviso 🔁 "Canales religados"; linha "religados" na seção | | |
-| M7 | Em ligação | Técnico de teste em ligação tira um canal | A linha do canal diz "se religará al terminar"; religa só depois da ligação | | |
-| M8 | Pausa intacta | Técnico de teste entra em pausa | Nada é enviado; a pausa continua | | |
-| M9 | Desistência | Técnico de teste tira o canal de novo 3 vezes em 30 min | Na 4ª, aviso ✋ "vuelve a quitar canales" e para de religar esse técnico por um tempo | | |
-| M10 | Habilidades | Conferir as habilidades do técnico de teste depois de N6 | Nenhuma habilidade mudou | | |
+| M1 | Demonstração | No console: `__vigiaFive9.demo('ficha')` | Ficha de "tecnico.demo" com canais ✅/❌, 4 habilidades (2 inativas) e a dica "los botones no cambian nada en Five9". Os botões funcionam só na ficha | | |
+| M2 | Abrir pela lista | Clicar num técnico em qualquer seção | Ficha com o estado e "desde las HH:MM", os canais do cadastro (✅/❌) e as habilidades, inativas primeiro, com a prioridade | | |
+| M3 | Abrir pela busca | Buscar um técnico em 🔎 e clicar no resultado | Abre a mesma ficha (sem o botão de "visto") | | |
+| M4 | Fechar | ✕, "Cerrar" ou clique fora da ficha | A ficha fecha; o painel continua normal | | |
+| M5 | Conectar canais | Técnico de teste em Listo tira o Correo de voz; abrir a ficha e clicar em "🔌 Conectar Correo de voz" | O canal volta no Five9; a ficha mostra "✅ Canales conectados: …"; aviso 🔌; linha em "Cambios hechos hoy desde el panel" | | |
+| M6 | Em pausa | Técnico de teste em pausa; abrir a ficha | Não aparece o botão "Conectar"; a ficha explica que o Vigía não muda os canais em pausa. A pausa continua | | |
+| M7 | Em ligação | Técnico de teste em ligação, sem algum canal | Não aparece o botão "Conectar"; a ficha pede para esperar a ligação terminar | | |
+| M8 | Ativar uma habilidade | Desativar uma habilidade do técnico de teste no Five9; na ficha, clicar em "Activar" ao lado dela | A habilidade volta a ficar ativa no Five9 ("Ver/Editar habilidades"); **as outras não mudam**; aviso 🧩 | | |
+| M9 | Ativar todas | Desativar duas habilidades; clicar em "🧩 Activar todas las inactivas (2)" | Pede "✔ Sí, activar todas"; "Cancelar" não muda nada. Confirmando, as duas voltam e nenhuma outra muda | | |
+| M10 | Sem permissão | Com um usuário sem permissão de mudar habilidades (se houver) | A ficha mostra "⚠️ No se pudo: …" e a linha de erro aparece em "Cambios hechos hoy desde el panel". Nada muda no Five9 | | |
+| M11 | Dois coordenadores | Dois coordenadores abrem a ficha do mesmo técnico; um ativa uma habilidade | A ficha do outro passa a mostrá-la ativa em poucos segundos | | |
+
+## N. Simulação da fase 2 (só com um pacote com `religarCanales: true`)
+| # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
+|---|---|---|---|---|---|
+| N1 | Aparece desligada | Abrir o painel | Seção "Cambios desde el panel y simulación (hoy)" no fim, com ⏹ Apagado escolhido e só os botões Apagado e Simulación | | |
+| N2 | Simulación | Escolher 🧪 Simulación; técnico de teste tira um canal | Depois de 15 s: linha "simulación: se religarían" na seção. **O canal continua desligado no Five9** | | |
+| N3 | Sem repetir | F5 depois de N2, com o canal ainda desligado | Nenhuma linha nova de simulação para o mesmo técnico e canais | | |
+| N4 | Pacote sem a opção | Pacote sem `religarCanales` | A seção só aparece quando houver alguma mudança feita pela ficha, e sem os botões da simulação | | |
 
 ## Problemas encontrados
 | Data/hora | Coordenador | Navegador | Teste | O que aconteceu | Print? |

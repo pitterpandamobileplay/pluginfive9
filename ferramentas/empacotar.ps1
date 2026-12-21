@@ -5,7 +5,7 @@
 #     { "feedbackEmail": "pessoa@empresa.com",
 #       "acuerdos": [ { "nombre": "Cliente", "campanas": "TEXTO_DO_NOME", "colas": "TEXTO_DA_FILA", "avisoMin": 8, "limiteMin": 10 } ],
 #       "limitesPausa": { "WC": 10, "Comida": 60, "Reunión": 60 },
-#       "religarCanales": false }
+#       "religarCanales": false }    # true = simulação da fase 2 no painel (o modo automático foi retirado)
 # A pasta dist\ e o .zip também ficam fora do GitHub (.gitignore), porque levam o e-mail e o nome do cliente.
 #
 # A pasta tem sempre o mesmo nome (dist\vigia-five9): quem carregou a extensão dessa pasta só precisa
@@ -65,7 +65,7 @@ $config = @"
    feedbackEmail: quien recibe los mensajes del botón "📝 Enviar un fallo o una sugerencia".
    acuerdos: acuerdos con llamadas entrantes y buzones de voz en el panel.
    limitesPausa: minutos máximos por tipo de pausa (además de los de siempre: WC 10, Descanso 15, Pausa activa 10, Comida 60).
-   religarCanales: true permite que cada coordinador active en el panel la reconexión automática de canales (fase 2). */
+   religarCanales: true muestra en el panel la simulación de religar canales (no envía nada). */
 window.__vigiaFive9Config = $cfgTexto;
 "@
 [IO.File]::WriteAllText((Join-Path $destino 'config.js'), $config, (New-Object Text.UTF8Encoding $false))
@@ -75,7 +75,7 @@ window.__vigiaFive9Config = $cfgTexto;
 "Destinatário do feedback configurado: " + $(if ($email) { 'sim' } else { 'NÃO' })
 "Acordos: " + $(if ($acordos.Count) { ($acordos | ForEach-Object { "$($_.nombre) (campanhas com '$($_.campanas)'" + $(if ($_.colas) { ", filas com '$($_.colas)'" } else { '' }) + ')' }) -join ', ' } else { 'nenhum' })
 "Limites de pausa extras: " + $(if ($limites) { ($limites.PSObject.Properties | ForEach-Object { "$($_.Name) $($_.Value) min" }) -join ', ' } else { 'nenhum (só os padrões)' })
-"Fase 2 (religar canais): " + $(if ($religar) { 'DISPONÍVEL no painel (cada coordenador escolhe o modo; começa em Apagado)' } else { 'não incluída' })
+"Simulação da fase 2: " + $(if ($religar) { 'disponível no painel (cada coordenador liga; começa em Apagado)' } else { 'não incluída' })
 if (-not $SemZip) {
     $zip = Join-Path $dist "$nome-$versao.zip"
     if (Test-Path $zip) { Remove-Item $zip -Force }

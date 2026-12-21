@@ -137,7 +137,7 @@ DELETE …/voicemail_views/{viewId}                                             
 - **Nenhum correio de voz é alterado.** Mudar estado ou mover usa outros endereços (`…/voicemails/change_state`, `…/voicemails/transfer`), que o Vigía não chama.
 - Existe também `…/interactions/skills/{skillId}/subscribe` (itens em fila por WebSocket), não usado.
 
-### 3.2 Religar canais ("Cambiar de estado"), para a fase 2
+### 3.2 Religar canais ("Cambiar de estado")
 **Confirmado ao gravar uma mudança manual feita pelo coordenador:**
 ```
 PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}/presence
@@ -148,13 +148,13 @@ PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}/presence
 - Se o pedido incluir um canal que o técnico não tem, o servidor recusa: "Attempt to set not permitted channels".
 - `notReadyReasonCodeId` não é necessário para pôr em Listo.
 - Canais possíveis: `CALL`, `VOICE_MAIL`, `CHAT`, `EMAIL`, `SOCIAL`, `VIDEO`. Na tela, "Texto" = `CHAT` + `EMAIL`.
-- A própria página tem a função equivalente: `S.Agent(agentId).setPresence(dados, opções)`, que chama `this.performAction("presence", dados, "PUT", …)`. O Vigía (fase 2) envia o mesmo PUT diretamente, com os cabeçalhos da página (`dataAdapter.API.addF9Headers`), para tratar a resposta e registrar o resultado.
+- A própria página tem a função equivalente: `S.Agent(agentId).setPresence(dados, opções)`, que chama `this.performAction("presence", dados, "PUT", …)`. O Vigía (botão "🔌 Conectar" da ficha do técnico, 0.10.0) envia o mesmo PUT diretamente, com os cabeçalhos da página (`dataAdapter.API.addF9Headers`), para tratar a resposta e registrar o resultado.
 - A resposta de sucesso vem com corpo vazio; o jQuery pode tratá-la como erro de leitura do JSON. Vale o código HTTP (2xx).
 - O Vigía envia os canais que o técnico já tinha em `readyChannels` mais os que faltam, todos dentro de `availableChannels`.
 - Existe uma variante mais nova no serviço `agent-sessions` (`POST …/agents/{id}/session:ready` com `{"channels":[…]}`). **Esta tela não a usa.**
 
-### 3.3 Habilidades ("Ver/Editar habilidades"): só para referência
-**Por decisão da supervisão, o Vigía não altera habilidades.** Gravado ao editar a prioridade de um técnico:
+### 3.3 Habilidades ("Ver/Editar habilidades")
+Usado desde a 0.10.0 pelos botões "Activar" da ficha do técnico, só quando o coordenador clica. **O Vigía nunca desativa habilidades.** Gravado ao editar a prioridade de um técnico:
 ```
 PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}
 {"userName": "…", "skills": [{"id": "…", "level": 1, "active": true}, …]}
@@ -164,7 +164,15 @@ PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}/active_skills
 ["{skillId}", "{skillId}", …]
 → 200
 ```
-Função equivalente na página: `S.Agent(agentId).setSkillsState([...])`.
+Função equivalente na página: `S.Agent(agentId).setSkillsState([...])`, que chama `performAction("active_skills", ids, "PUT", …)`.
+
+**Como a própria tela ativa ou desativa uma habilidade** (lido no código da página, `agent-skills.setSkillState(skillId, ativo)`):
+- monta a lista das habilidades do técnico com o novo valor só para a que mudou, pega os ids das que ficam ativas e chama `setSkillsState(ids)`;
+- o corpo é a **lista completa das habilidades que devem ficar ativas**. Toda habilidade fora da lista é **desativada**;
+- a resposta traz o array dos ids ativos, e a tela atualiza o modelo com `S.Agent(agentId).set("skills", …)`;
+- a ação depende do sinalizador `SDP_NO_RESTRICT_SKILL_ACTIVATE_TEMP_VALUE` (`isSkillActiveFeatureEnabled()`), ligado neste domínio.
+
+**O que o Vigía faz:** monta a lista com as habilidades **ativas agora** (do modelo mais recente) mais as que o coordenador pediu para ativar, envia o PUT e atualiza o modelo com a resposta, como a tela. Como a lista sempre parte das ativas, nenhuma é desligada. O pedido usa o usuário do coordenador: se ele não tiver a permissão no Five9, o servidor recusa e a ficha mostra o erro.
 
 ---
 
@@ -181,7 +189,7 @@ Antes de achar o modelo em memória, a tabela foi estudada como fonte. Ficou reg
 ---
 
 ## 5. Observações da operação (sem nomes)
-- **Habilidades inativas:** numa leitura da manhã, cerca de 15 técnicos logados tinham habilidades desativadas. Algumas filas aparecem inativas em muitos técnicos ao mesmo tempo, o que indica uma decisão da supervisão. Por isso o Vigía só avisa sobre habilidades e não as reativa.
+- **Habilidades inativas:** numa leitura da manhã, cerca de 15 técnicos logados tinham habilidades desativadas. Algumas filas aparecem inativas em muitos técnicos ao mesmo tempo, o que indica uma decisão da supervisão. Por isso o Vigía nunca reativa habilidades sozinho: só avisa, e o coordenador decide na ficha do técnico.
 - **Técnicos só de Chat:** alguns técnicos têm só `CHAT` cadastrado. Se isso está correto ainda está sendo verificado pela coordenação.
 - **Filas compartilhadas:** cada fila de voz atende dezenas de campanhas (de 56 a 68 na leitura feita). Por isso o contador de correios de voz de uma fila não mede um cliente; é preciso ler a lista e filtrar pela campanha.
 - **Campanhas sem fila direta:** algumas campanhas de entrada têm `skills` vazio; a fila é escolhida pelo IVR. Os correios de voz delas podem cair em filas diferentes.

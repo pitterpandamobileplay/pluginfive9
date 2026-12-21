@@ -6,7 +6,7 @@ Como instalar o Vigía Five9 em todos os computadores da coordenação **sem o m
 O `config.js` do pacote é gerado a partir do `config.local.json` e leva:
 - o e-mail que recebe os relatos do 📝;
 - os acordos: nome do cliente e texto das campanhas e das filas;
-- os limites de pausa e a opção da fase 2.
+- os limites de pausa e a opção da simulação da fase 2.
 
 Por isso o pacote **não pode ir para uma loja pública**, nem como item oculto ou não listado: qualquer pessoa com o link baixaria esses dados.
 

@@ -4,7 +4,7 @@ Extensão de navegador para a tela de supervisão do Five9 (Supervisor de Escrit
 
 **Cada coordenador usa o seu próprio usuário e senha do Five9.** A extensão não pede, não vê e não guarda senha: ela funciona dentro da sessão de quem fez o login. O painel mostra os técnicos que esse usuário pode supervisionar.
 
-**A fase 1 não altera nada no Five9.** Ela só lê os dados que a tela de supervisão já tem. A **fase 2** (religar canais) é opcional, vem desligada e só existe se o pacote a incluir: veja [Fase 2](#fase-2-religar-canais-opcional).
+**Sozinho, o Vigía não altera nada no Five9.** Ele só lê os dados que a tela de supervisão já tem. Só muda algo quando o coordenador aperta um botão na [ficha de um técnico](#ficha-do-técnico): conectar os canais que faltam ou ativar habilidades inativas.
 
 ## O que o painel mostra
 | Seção (como aparece no painel) | Conteúdo |
@@ -15,8 +15,8 @@ Extensão de navegador para a tela de supervisão do Five9 (Supervisor de Escrit
 | **Listos y disponibles** | Técnicos em Listo, **sem nenhuma interação em andamento** (ligação, ACW, chat, e-mail, caso ou correio de voz) e **com todos os canais** do seu cadastro. Mostra desde quando estão livres e há quanto tempo, com quem está livre há mais tempo no topo. O total fica na pílula verde do cabeçalho. |
 | **En pausa** | Técnicos em No listo, com o motivo, um emoji animado do tipo de pausa e o tempo na pausa. Se o Five9 reiniciar o contador sem o técnico trocar de motivo (por exemplo, numa ligação durante a pausa), o Vigía continua contando desde o início. Quem passa do [limite do tipo de pausa](#limite-de-tempo-por-tipo-de-pausa) fica em vermelho, com "⏱️ +N min". |
 | **Pausas finalizadas hoy** | Cada pausa que terminou, com a duração e o que veio depois (outra pausa, Listo ou Desconectado). Passe o mouse para ver o horário de início e de fim. As que passaram do limite ficam em vermelho. |
-| **Con habilidades inactivas** | Técnicos logados com habilidades desativadas. O Vigía só avisa; não reativa nada. |
-| **Canales religados hoy (fase 2)** | Só quando o pacote inclui a fase 2. Os botões do modo e a lista do que foi religado (ou seria, em Simulación). |
+| **Con habilidades inactivas** | Técnicos logados com habilidades desativadas. O Vigía avisa; para reativar, clique no técnico e use a [ficha](#ficha-do-técnico). |
+| **Cambios hechos hoy desde el panel** | O que este coordenador mudou hoje pela ficha dos técnicos: canais conectados, habilidades ativadas e erros. Some quando não há nada. Com a [simulação da fase 2](#fase-2-simulação-de-religar-canais-opcional) no pacote, chama-se **"Cambios desde el panel y simulación (hoy)"** e traz os botões da simulação. |
 
 **Por que "disponível" não é o mesmo que "Listo".** Atendendo um chat ou um e-mail, o técnico continua em Listo para o Five9. Por isso o Vigía olha também quantas interações cada técnico tem abertas: só conta como disponível quem não tem nenhuma. O rodapé resume: "50 técnicos conectados: 23 disponibles, 7 atendiendo, 20 en pausa".
 
@@ -27,7 +27,7 @@ Avisos que aparecem sobre o painel:
 - **"volvió a Listo"** ou **"se desconectó"**, com o tempo que ficou na pausa.
 - **Canal desconectado** e **habilidad desactivada**.
 - **⏱️ pausa acima do limite** ("lleva 11 min en WC (límite: 10 min)") e **📞 fila com chamadas esperando e nenhum técnico livre**, cada um com som próprio.
-- Com a fase 2 em Automático: **🔁 Canales religados** e **✋** quando o técnico volta a tirar os canais depois de 3 tentativas.
+- Depois de um botão da ficha: **🔌 Canales conectados** ou **🧩 Habilidad activada**.
 - Com acordos: **📼 nuevo buzón de voz**, **⏰ aos 8 minutos** e **🚨 aos 10 minutos** sem retorno, todos com som, e **✅ processado**.
 
 ## Acordos: chamadas e correios de voz
@@ -87,30 +87,40 @@ O link **"📊 Informe del día (Excel)"** no rodapé abre um resumo do dia: pau
 | `vigia-pausas-{data}.csv` | Cada pausa do dia vista pelo painel: técnico, tipo, data, início, fim, duração, minutos, limite, minutos acima do limite e o que veio depois |
 | `vigia-buzones-{data}.csv` | Cada correio de voz do dia dos acordos: acordo, data, chegada, **telefone parcial** (3 primeiros e 2 últimos dígitos), fila, estado, quem processou, quando, minutos até processar, se foi a tempo |
 | `vigia-dias-{data}.csv` | Os totais de cada dia guardado, por acordo |
-| `vigia-religados-{data}.csv` | Só com a fase 2: cada ação do dia (religado, simulação, erro, desistência) |
+| `vigia-cambios-{data}.csv` | Cada mudança do dia feita pela ficha (canais conectados, habilidades ativadas, erros) e, com a fase 2, as simulações |
 
 - Os arquivos levam nomes de técnicos: são relatórios internos.
 - O informe só tem o que **este** painel viu. Se a tela foi aberta no meio da manhã, as pausas anteriores não estão.
 - Pelo console, `__vigiaFive9.informe('pausas')` devolve as mesmas linhas, sem baixar.
 
-## Fase 2: religar canais (opcional)
-Só existe quando o pacote tem `"religarCanales": true`. A seção **"Canales religados hoy (fase 2)"** aparece no fim do painel, com três modos. Cada coordenador escolhe o seu, que fica guardado no navegador dele:
+## Ficha do técnico
+Clique num técnico em **qualquer seção** do painel ou num resultado da **🔎 busca**. A ficha cobre o painel e mostra:
+- o estado atual, com o emoji, e **desde que horas**;
+- os **canais** do cadastro dele: ✅ conectado, ❌ desconectado;
+- **todas as habilidades**, com a prioridade (P1, P2…): primeiro as inativas, depois as ativas.
 
-| Modo | O que faz |
+E traz os botões:
+
+| Botão | O que faz no Five9 |
 |---|---|
-| **⏹ Apagado** (padrão) | Nada. |
-| **🧪 Simulación** | Registra na lista a quem religaria e quais canais, **sem enviar nada ao Five9**. Cada queda é registrada uma vez, e não se repete ao recarregar a página nos 30 min seguintes. |
-| **🔁 Automático** | Pede confirmação ("✔ Sí, religar de verdad") e passa a religar. |
+| **🔌 Conectar …** (os canais que faltam) | A mesma troca do menu "Cambiar de estado": envia os canais que o técnico já tem mais os que faltam, só entre os do cadastro dele. Só aparece com o técnico em **Listo** e fora de ligação. Em pausa, a ficha explica que o Vigía não muda os canais, para não tirá-lo da pausa. |
+| **Activar** (ao lado de cada habilidade inativa) | Ativa essa habilidade, como "Ver/Editar habilidades". As outras não mudam. |
+| **🧩 Activar todas las inactivas (N)** | Com duas ou mais inativas. Pede confirmação (**"✔ Sí, activar todas"**) e ativa todas de uma vez. |
+| **👁️ Marcar como visto** | Só no painel: apaga a linha do técnico na seção de onde ele foi aberto. Vale só para quem clicou. |
+| **Cerrar** / **✕** / clique fora da ficha | Fecha a ficha. |
 
-**Como o Automático age**, para cada técnico em Listo sem algum canal do seu cadastro, passados os 15 s do aviso:
-1. Espera mais um tempo sorteado, de até 20 segundos. Com vários coordenadores em Automático, normalmente só um age; os outros veem o técnico já religado.
-2. Confere de novo o estado do técnico na hora. Não age se ele estiver em ligação ou ACW (espera terminar), em pausa ou desconectado.
-3. Envia ao Five9 a mesma troca de estado do menu "Cambiar de estado": os canais que o técnico já tinha mais os que faltam, só entre os canais do cadastro dele.
-4. Faz no máximo **3 tentativas em 30 minutos** por técnico, com 2 minutos entre elas. Depois disso, mostra **✋** e deixa de tentar por um tempo: o coordenador deve falar com o técnico.
+- As mudanças saem com o **usuário do próprio coordenador**: se o Five9 não permitir, a ficha mostra o erro ("⚠️ No se pudo…").
+- Antes de enviar, o Vigía confere de novo o estado do técnico.
+- **Nunca desativa habilidades nem muda pausas.**
+- Cada mudança, com a hora e o resultado, fica na seção **"Cambios hechos hoy desde el panel"** e no arquivo `vigia-cambios` do informe.
+- Para treinar sem mexer em ninguém: `__vigiaFive9.demo('ficha')` no console abre a ficha de um técnico de demonstração, cujos botões não enviam nada.
 
-Cada ação fica na lista da seção, com a hora e o resultado (religados, erro, desistência), e no arquivo `vigia-religados` do informe. **Habilidades e pausas nunca são alteradas.**
+## Fase 2: simulação de religar canais (opcional)
+Só existe quando o pacote tem `"religarCanales": true`. A seção de mudanças passa a se chamar **"Cambios desde el panel y simulación (hoy)"** e ganha dois botões, que cada coordenador escolhe no seu navegador:
+- **⏹ Apagado** (padrão): nada.
+- **🧪 Simulación:** registra a quem o Vigía religaria os canais e quais, **sem enviar nada ao Five9**. Cada queda é registrada uma vez e não se repete ao recarregar a página nos 30 min seguintes.
 
-Recomendação: deixar alguns dias em **Simulación** para conferir se o Vigía acerta. Depois, **um coordenador por turno** em Automático.
+O **modo automático foi retirado na 0.10.0**: hoje o Vigía nunca religa canais sozinho. Para religar, o coordenador usa a ficha.
 
 ## Animações
 Cada tipo de pausa tem o seu emoji, que fica se mexendo na linha do técnico. Quando alguém entra ou troca de pausa, aparece uma animação grande por cerca de 2 segundos, com o nome do técnico e uma frase:
@@ -150,7 +160,7 @@ A volta para Listo ganha 🎉 **"¡De vuelta!"**, sem som. Canal desconectado mo
 - Com filtro ativo, o total da seção mostra, por exemplo, **"6 de 20"**. Os totais do cabeçalho, os avisos e os sons continuam valendo para **todos** os técnicos, com ou sem filtro.
 - O filtro fica guardado. Se ninguém estiver na pausa escolhida, o botão dela continua visível com **0** e a lista diz "Ningún técnico con este filtro ahora".
 - Os filtros só aparecem quando há pelo menos dois grupos diferentes.
-- Clique num técnico para marcá-lo como visto (a linha fica apagada). A marcação vale só para quem clicou.
+- **Clique num técnico** (em qualquer seção ou na busca) para abrir a [ficha](#ficha-do-técnico). Na ficha, **👁️ Marcar como visto** apaga a linha dele na seção. A marcação vale só para quem clicou.
 - **✨ / 💤:** liga ou desliga as animações. Desligadas, os emojis ficam parados e a animação grande não aparece; os avisos e o som continuam.
 - **🔔 / 🔕:** liga ou desliga o som. O navegador só toca som depois do primeiro clique na página do Five9.
 - **⧉:** abre o painel numa janela própria.
@@ -176,7 +186,7 @@ O texto escrito fica guardado ao fechar o quadro (Cerrar ou Esc) e é apagado de
 
 **Quem recebe os relatos** é definido no pacote distribuído ao time (`config.js`, gerado por `ferramentas/empacotar.ps1` a partir de `config.local.json`). No GitHub o `config.js` fica vazio: instalado direto da pasta `extensao`, o e-mail abre sem destinatário e o coordenador escreve o endereço.
 
-As escolhas (minimizado, som, animações, seções recolhidas, filtros, tamanho da janela, modo da fase 2) ficam guardadas neste navegador. O histórico de pausas também fica neste computador, para este coordenador, durante o dia. Ele só registra pausas que terminaram enquanto a tela de supervisão estava aberta. Também ficam aqui as filas conhecidas dos acordos, os totais por dia dos acordos (90 dias, sem telefones) e a lista do dia da fase 2.
+As escolhas (minimizado, som, animações, seções recolhidas, filtros, tamanho da janela, simulação da fase 2) ficam guardadas neste navegador. O histórico de pausas também fica neste computador, para este coordenador, durante o dia. Ele só registra pausas que terminaram enquanto a tela de supervisão estava aberta. Também ficam aqui as filas conhecidas dos acordos, os totais por dia dos acordos (90 dias, sem telefones) e a lista do dia das mudanças feitas pela ficha (e das simulações da fase 2).
 
 **Ver a animação sem esperar um técnico:** abra o console do navegador (F12) na tela do Five9 e digite `__vigiaFive9.demo('WC')`. Funciona com o nome de qualquer pausa, por exemplo `demo('Comida')`, e com `demo('Listo')`. Também há `demo('limite')` (pausa acima do limite), `demo('cola')` (fila sem técnico livre), `demo('buzon')` e `demo('religar')` (só o aviso, sem enviar nada). Aparece como "tecnico.demo · … (demostración)" e não muda nada no Five9.
 
@@ -203,8 +213,8 @@ Para entregar aos coordenadores, gere o pacote em vez de copiar a pasta `extensa
 
    Outros campos (opcionais):
    - `limitesPausa`: minutos por tipo de pausa, além dos padrões (WC e Baño 10, Pausa activa 10, Descanso 15, Comida 60). O nome é comparado sem maiúsculas nem acentos; 0 tira o limite.
-   - `religarCanales`: `true` inclui a fase 2 no painel (cada coordenador ainda precisa escolher o modo). Padrão `false`.
-2. Rode `ferramentas\empacotar.ps1`. Ele gera `dist\vigia-five9\` (sempre a mesma pasta) e `dist\vigia-five9-{versão}.zip`, com o `config.js` preenchido e o guia em espanhol `LEEME.md`. No fim, mostra os acordos, os limites extras e se a fase 2 está incluída.
+   - `religarCanales`: `true` inclui no painel a simulação da fase 2, que só registra e não envia nada (cada coordenador ainda precisa ligá-la). Padrão `false`. A ficha do técnico existe com ou sem essa opção.
+2. Rode `ferramentas\empacotar.ps1`. Ele gera `dist\vigia-five9\` (sempre a mesma pasta) e `dist\vigia-five9-{versão}.zip`, com o `config.js` preenchido e o guia em espanhol `LEEME.md`. No fim, mostra os acordos, os limites extras e se a simulação da fase 2 está incluída.
 3. Envie o `.zip` ao time. O `LEEME.md` dentro dele explica a instalação em espanhol.
 
 A pasta `dist\` também fica fora do GitHub, porque o `config.js` dela leva o e-mail e o nome dos clientes.

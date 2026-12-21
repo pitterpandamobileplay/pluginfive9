@@ -7,11 +7,12 @@
 - **pausas**: quién entra, cambia o sale de pausa, cuánto dura cada una y **quién pasa del tiempo máximo** de su tipo de pausa;
 - **colas con llamadas esperando y ningún técnico libre**;
 - técnicos con **habilidades inactivas**;
+- y, al hacer clic en un técnico, su **ficha**: desde ahí puedes **conectar los canales que le faltan** o **activar sus habilidades inactivas** en Five9;
 - si tu paquete trae **acuerdos**: las **llamadas entrantes** y los **buzones de voz** del día de ese cliente, con aviso antes de que pasen 10 minutos sin devolver la llamada, y el resumen de los días anteriores.
 
-Además, el **📊 Informe del día** descarga las pausas, los buzones de voz y el resumen por día en archivos que se abren en Excel.
+Además, el **📊 Informe del día** descarga las pausas, los buzones de voz, el resumen por día y los cambios hechos desde el panel en archivos que se abren en Excel.
 
-**Solo avisa: no cambia nada en Five9.** La única excepción es la **fase 2** (religar canales), que solo existe si tu paquete la trae y que tú decides activar (ver más abajo). Funciona con tu propio usuario de Five9 y no pide ni guarda contraseñas.
+**Por sí solo, no cambia nada en Five9: solo avisa.** Solo cambia algo cuando tú pulsas un botón en la [ficha de un técnico](#ficha-del-técnico). Funciona con tu propio usuario de Five9 y no pide ni guarda contraseñas.
 
 Es una **versión de prueba**. Si algo falla o se te ocurre una mejora, usa el botón **📝** del panel (ver al final).
 
@@ -34,7 +35,7 @@ Si el navegador muestra un aviso sobre extensiones en modo de desarrollador, ci�
 | Números de colores en la barra | Totales: 🔵 buzones de voz pendientes del acuerdo · 🟠 colas sin técnicos libres (estos dos, solo si hay alguno) · 🔴 sin canal · 🟢 disponibles · 🟡 en pausa · 🟣 habilidades inactivas |
 | 🔎 Buscar técnico o habilidad | Escribe parte del nombre de un técnico (ves su estado y todas sus habilidades) o de una cola (ves quién la tiene) |
 | Clic en el título de una sección | Abre o cierra la sección |
-| Clic en un técnico | Lo marca como visto (solo para ti) |
+| Clic en un técnico | Abre su **ficha**: estado, canales y habilidades, con botones para conectar canales y activar habilidades (en cualquier sección o en la búsqueda) |
 | Ratón sobre el nombre de un técnico | Muestra sus habilidades activas e inactivas |
 | Botones de la sección "En pausa" | Filtran por tipo de pausa; **⏱️ Sobre el límite** muestra solo quien pasó del tiempo máximo |
 | 📊 Informe del día (Excel) | Resumen del día y descarga de los archivos (pie del panel) |
@@ -112,21 +113,35 @@ Pulsa **"📊 Informe del día (Excel)"** en el pie del panel. Verás un resumen
 | Pausas | Cada pausa de hoy: técnico, tipo, inicio, fin, duración, límite y minutos de más |
 | Buzones de voz | Cada buzón de voz del acuerdo de hoy, con el **teléfono parcial** (por ejemplo `600****00`), cola, estado, quién lo procesó y si fue a tiempo |
 | Acuerdos por día | Llamadas, buzones de voz y devueltos a tiempo de cada día guardado |
-| Canales religados | Solo con la fase 2: cada técnico al que se religaron (o se habrían religado) canales |
+| Cambios hechos hoy desde el panel | Cada cambio de hoy hecho desde la ficha (canales conectados, habilidades activadas, errores) y, si tu paquete trae la simulación, lo que se habría religado |
 
 Los archivos son `.csv` y se abren con doble clic en Excel. Solo tienen lo que vio **tu** panel: si lo abriste a media mañana, las pausas anteriores no están.
 
-## Fase 2: religar canales (solo si tu paquete la trae)
-Si tu paquete la trae, al final del panel aparece **"Canales religados hoy (fase 2)"** con tres botones:
+## Ficha del técnico
+Haz clic en un técnico en **cualquier sección** del panel o en un resultado de la **🔎 búsqueda**. Se abre su ficha, con:
+- su estado y **desde qué hora**;
+- sus **canales**: ✅ conectado, ❌ desconectado;
+- **todas sus habilidades**, con la prioridad (P1, P2…): primero las inactivas.
 
+| Botón | Qué hace en Five9 |
+|---|---|
+| **🔌 Conectar …** | Vuelve a conectar los canales que le faltan, como «Cambiar de estado». Solo aparece si el técnico está en **Listo** y no está en llamada. **En pausa no cambia nada**, para no sacarlo de la pausa. |
+| **Activar** (junto a cada habilidad inactiva) | Activa esa habilidad, como «Ver/Editar habilidades». Las demás no cambian. |
+| **🧩 Activar todas las inactivas** | Pide confirmación (**«✔ Sí, activar todas»**) y las activa todas a la vez. |
+| **👁️ Marcar como visto** | Solo en tu panel: atenúa la línea del técnico. |
+| **Cerrar** o **✕** | Cierra la ficha. También se cierra al hacer clic fuera. |
+
+- Los cambios se hacen con **tu usuario** de Five9. Si no tienes permiso, la ficha muestra el error («⚠️ No se pudo…»).
+- **Nunca desactiva habilidades ni cambia pausas.**
+- Cada cambio queda en la sección **«Cambios hechos hoy desde el panel»** y en el informe del día.
+- **Para practicar sin tocar a nadie:** pulsa F12 en Five9, pestaña Consola, y escribe `__vigiaFive9.demo('ficha')`. Se abre la ficha de un técnico de prueba; sus botones no cambian nada en Five9.
+
+## Simulación de religar canales (solo si tu paquete la trae)
+Si tu paquete la trae, la sección de cambios se llama **«Cambios desde el panel y simulación (hoy)»** y tiene dos botones:
 - **⏹ Apagado** (así empieza): no hace nada.
-- **🧪 Simulación:** anota a quién le religaría los canales, **sin cambiar nada** en Five9. Úsalo unos días para ver si acierta.
-- **🔁 Automático:** pide confirmación (**"✔ Sí, religar de verdad"**) y, a partir de ahí, cuando un técnico está en Listo sin algún canal de su ficha, el Vigía le vuelve a activar esos canales, como harías tú con "Cambiar de estado".
-  - No toca a quien está en llamada (espera a que termine), en pausa o desconectado.
-  - Como mucho 3 intentos en 30 minutos por técnico; después solo avisa (✋).
-  - **Nunca cambia habilidades ni pausas.**
+- **🧪 Simulación:** anota a quién le religaría los canales, **sin cambiar nada** en Five9.
 
-Recomendación: **un solo coordinador** en Automático por turno. Si hay varios, el Vigía espera unos segundos al azar para que normalmente actúe solo uno, pero es mejor no depender de eso.
+El Vigía **ya no religa canales por su cuenta**: para religarlos, usa la ficha del técnico.
 
 ## Enviar un fallo o una sugerencia
 1. Pulsa **📝** en la barra del panel, o el enlace del pie: "¿Algo falla o tienes una idea?".
@@ -138,7 +153,7 @@ Recomendación: **un solo coordinador** en Automático por turno. Si hay varios,
 El mensaje incluye datos técnicos (versión, navegador y totales del panel) para ayudar a encontrar el problema. **No incluye nombres de técnicos ni teléfonos**, y puedes quitar esos datos desmarcando la casilla.
 
 ## Privacidad
-- La extensión solo lee lo que ya muestra tu pantalla de supervisión. No envía datos a ningún sitio.
+- La extensión lee lo que ya muestra tu pantalla de supervisión. Solo envía algo a Five9 cuando tú pulsas un botón en la ficha de un técnico, y nunca envía datos a otros sitios.
 - Los mensajes de **📝** salen desde tu propio correo y solo cuando tú pulsas **Enviar**.
-- Lo único que guarda, y solo en tu ordenador, son tus preferencias, el historial de pausas del día, qué colas tienen buzones de voz del acuerdo, el resumen por día de los acuerdos (sin teléfonos) y, con la fase 2, la lista de canales religados del día. **Los teléfonos no se guardan.**
+- Lo único que guarda, y solo en tu ordenador, son tus preferencias, el historial de pausas del día, qué colas tienen buzones de voz del acuerdo, el resumen por día de los acuerdos (sin teléfonos) y la lista de cambios del día hechos desde la ficha. **Los teléfonos no se guardan.**
 - Los archivos del informe se guardan donde tú los descargues. El de buzones de voz lleva solo una parte del teléfono, pero lleva nombres de técnicos: trátalos como cualquier informe interno.

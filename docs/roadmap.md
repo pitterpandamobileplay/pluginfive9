@@ -1,11 +1,11 @@
 # Roadmap
 
 ## Fase 1: vigiar e avisar (concluída, em teste)
-Painel, avisos e som na tela de cada coordenador. **Não altera nada no Five9.**
+Painel, avisos e som na tela de cada coordenador. **Sozinho, não altera nada no Five9.**
 - [x] Técnicos em Listo com canal desligado
 - [x] Pausas: entrada, troca e volta, com som
 - [x] Histórico de pausas do dia com a duração de cada pausa
-- [x] Técnicos com habilidades inativas (só aviso)
+- [x] Técnicos com habilidades inativas (aviso; desde a 0.10.0, ativação pela ficha)
 - [x] Janela própria: flutuante sobre todas as janelas no Edge, Chrome, Opera e Brave; janela comum no Firefox
 - [x] "Reabrir ventana" depois de recarregar a página
 - [x] Minimizar, interface toda em espanhol e animações por tipo de pausa (0.4.0)
@@ -22,30 +22,29 @@ Painel, avisos e som na tela de cada coordenador. **Não altera nada no Five9.**
 - [ ] Confirmar com a supervisão os limites de cada tipo de pausa (hoje: WC e Baño 10, Pausa activa 10, Descanso 15, Comida 60)
 - [ ] Definir a forma de distribuição definitiva: modo desenvolvedor (usado até agora), política da TI ou loja privada. Opções em [distribuicao-ti.md](distribuicao-ti.md)
 
-## Fase 2: religar canais automaticamente (implementada na 0.9.0, opcional, em teste)
-**Objetivo:** quando um técnico estiver em Listo com algum canal do seu cadastro desligado, religar os canais sozinho, como o coordenador faz hoje pelo menu "Cambiar de estado".
+## Ficha do técnico: mudanças com um clique do coordenador (0.10.0, em teste)
+**Pedido da coordenação:** pelo próprio painel, conectar os canais e ativar as habilidades de um técnico, sem ir aos menus do Five9.
 
-**Como:** `PUT …/supervisors/{supervisorId}/agents/{agentId}/presence` com `{"readyChannels": [...]}`, o mesmo pedido que a tela envia quando o coordenador muda o estado à mão. Detalhes em [investigacao-tecnica.md](investigacao-tecnica.md#32-religar-canais-cambiar-de-estado-para-a-fase-2).
+- [x] Clique num técnico (qualquer seção ou busca) abre a ficha: estado, canais e habilidades
+- [x] **🔌 Conectar** os canais que faltam: `PUT …/presence`, como "Cambiar de estado". Só em Listo e fora de ligação; **nunca em pausa**
+- [x] **Activar** uma habilidade, ou **Activar todas** com confirmação: `PUT …/active_skills`, como "Ver/Editar habilidades". **Nunca desativa**
+- [x] Registro do dia ("Cambios hechos hoy desde el panel") e CSV `vigia-cambios` no informe
+- [ ] **Teste real com um técnico combinado** (canais e habilidades), com o usuário de um coordenador
+- [ ] Confirmar que todos os coordenadores têm no Five9 a permissão de ativar habilidades e mudar o estado dos técnicos
 
-**Dupla permissão:**
-1. O pacote precisa ter `"religarCanales": true`. Sem isso, a seção nem aparece.
-2. Cada coordenador escolhe no painel: ⏹ Apagado (padrão), 🧪 Simulación (só registra) ou 🔁 Automático (com confirmação).
+Detalhes dos pedidos em [investigacao-tecnica.md](investigacao-tecnica.md#32-religar-canais-cambiar-de-estado).
 
-**Regras de segurança (implementadas):**
-- Religar **só** quem está em Listo e ainda sem algum canal **depois** da tolerância de 15 s.
-- Esperar um tempo aleatório de até 20 s. Com vários coordenadores em Automático, normalmente só um age.
-- Conferir o estado de novo **imediatamente antes** de enviar. **Nunca** mexer em quem está em pausa ou desconectado; em ligação ou ACW, esperar terminar.
-- Enviar só canais de `availableChannels`, mantendo os que o técnico já tinha.
-- No máximo 3 tentativas em 30 min por técnico, com 2 min entre elas; depois, só avisar (✋).
-- Registrar cada ação no navegador de quem agiu: quem, quais canais, quando e o resultado. O registro vai no informe do dia.
+## Fase 2: religar canais sozinho (só simulação)
+**Objetivo original:** quando um técnico estiver em Listo com algum canal do seu cadastro desligado, religar os canais sozinho.
+
+- O modo **Automático** foi implementado na 0.9.0 e **retirado na 0.10.0**, a pedido da coordenação. A mudança agora é feita pelo coordenador, na ficha.
+- Ficou a **🧪 Simulación** (com `"religarCanales": true` no pacote): registra a quem o Vigía religaria, sem enviar nada. Serve para medir quantas vezes isso acontece por dia.
+- Se o automático voltar um dia, as regras da 0.9.0 continuam valendo: só depois dos 15 s de tolerância, conferir o estado antes de enviar, nunca em pausa, só canais de `availableChannels`, limite de tentativas e registro de cada ação.
 
 **Próximos passos:**
-- [ ] Alguns dias em **Simulación** com um coordenador, comparando com o que ele faria à mão
-- [ ] Teste controlado do **Automático** com um técnico combinado
-- [ ] Decidir quem usa o Automático: um coordenador por turno (recomendado) ou todos
 - [ ] Técnicos só de Chat: o cadastro está correto?
 - [ ] Quais navegadores os coordenadores usam? Isso define se é preciso um programa para Windows para ter a janela sobre todas as janelas também no Firefox.
 
 ## Fora do escopo (por decisão)
-- **Alterar habilidades dos técnicos.** A supervisão mantém esse controle, e o Vigía só avisa.
+- **Alterar habilidades ou canais sozinho.** O Vigía só muda algo quando o coordenador aperta um botão na ficha, e **nunca desativa habilidades nem tira alguém de pausa**.
 - **Mudar o filtro "Intervalo de tiempo" do Five9.** Ele vale para toda a tela do coordenador; o Vigía só mostra o caminho.

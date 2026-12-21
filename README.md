@@ -17,9 +17,9 @@ Uma extensão que roda dentro da tela de supervisão, **na sessão de cada coord
 
 | Fase | O que faz | Situação |
 |---|---|---|
-| **1. Vigiar e avisar** | Painel, avisos, som e informe do dia. **Não altera nada no Five9** | ✅ pronta, **em teste** |
-| **2. Religar canais** | Religa sozinho os canais de quem está em Listo sem todos os canais | 🧪 opcional, desligada por padrão; precisa ser incluída no pacote e ligada no painel ([roadmap](docs/roadmap.md)) |
-| Habilidades | Só avisa. A supervisão mantém o controle | por decisão, a extensão não altera |
+| **1. Vigiar e avisar** | Painel, avisos, som e informe do dia. **Sozinho, não altera nada no Five9** | ✅ pronta, **em teste** |
+| **Ficha do técnico** | O coordenador clica num técnico e, se quiser, conecta os canais que faltam ou ativa habilidades inativas, com um botão | ✅ 0.10.0, **em teste** |
+| **2. Religar canais sozinho** | Só a simulação (registra a quem religaria). O modo automático foi retirado | 🧪 opcional, desligada por padrão ([roadmap](docs/roadmap.md)) |
 
 ## Fase 1: o que o painel mostra
 A interface do painel é **toda em espanhol**, como o Five9. Entre parênteses, o nome de cada seção na tela.
@@ -40,8 +40,9 @@ A interface do painel é **toda em espanhol**, como o Five9. Entre parênteses, 
   - chamadas de entrada recebidas, gestionadas e abandonadas das campanhas de um cliente, para cruzar com os tickets;
   - os correios de voz do dia desse cliente, com o tempo de espera de cada um e avisos aos 8 e aos 10 minutos, para devolver a ligação a tempo;
   - histórico por dia (90 dias, sem telefones) e busca das filas onde caem os correios de voz.
-- 📊 **Informe del día (Excel):** resumo e arquivos CSV das pausas, dos correios de voz (telefone parcial), dos acordos por dia e dos canais religados.
-- 🔁 **Fase 2 (opcional):** com `religarCanales: true` no pacote, cada coordenador escolhe Apagado, Simulación (só registra) ou Automático (religa, com confirmação).
+- 📊 **Informe del día (Excel):** resumo e arquivos CSV das pausas, dos correios de voz (telefone parcial), dos acordos por dia e das mudanças feitas pela ficha do técnico.
+- 🪪 **Ficha do técnico:** clique num técnico em qualquer lista ou na busca. A ficha mostra o estado, os canais (✅/❌) e todas as habilidades, com botões para **conectar os canais que faltam** (só em Listo, nunca em pausa) e **ativar habilidades inativas**, uma a uma ou todas, com confirmação. Cada mudança fica em "Cambios hechos hoy desde el panel" e no informe do dia.
+- 🧪 **Simulação da fase 2 (opcional):** com `religarCanales: true` no pacote, o coordenador pode ligar a Simulación, que registra a quem o Vigía religaria os canais, sem enviar nada.
 
 Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 
@@ -54,8 +55,8 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 
 ## Segurança e privacidade
 - **Sem credenciais:** a extensão **não pede, não vê e não guarda** usuário nem senha. Ela usa a sessão de quem fez o login.
-- **Só leitura na fase 1:** as chamadas de rede próprias leem os nomes dos motivos de pausa e, com acordos configurados, as campanhas, as filas e as listas de correios de voz. Para ler uma lista de correios de voz, o Five9 exige criar uma "vista" de consulta, que o Vigía apaga logo depois. Nenhum correio de voz é alterado.
-- **Fase 2 só com dupla permissão:** o Vigía só muda os canais de um técnico (a mesma ação do menu "Cambiar de estado") se o pacote tiver `religarCanales: true` **e** o coordenador escolher 🔁 Automático no painel, com confirmação. Nunca mexe em habilidades nem em pausas.
+- **Sozinho, só lê:** as chamadas de rede próprias leem os nomes dos motivos de pausa e, com acordos configurados, as campanhas, as filas e as listas de correios de voz. Para ler uma lista de correios de voz, o Five9 exige criar uma "vista" de consulta, que o Vigía apaga logo depois. Nenhum correio de voz é alterado.
+- **Mudanças só pelo clique do coordenador:** o Vigía só muda algo no Five9 quando o coordenador aperta um botão na ficha de um técnico: conectar canais (como "Cambiar de estado") ou ativar habilidades (como "Ver/Editar habilidades"). Usa o usuário do próprio coordenador, com as permissões dele no Five9. Nunca desativa habilidades nem tira alguém de pausa, e cada mudança fica registrada no dia.
 - **Nada sai do navegador:** preferências e histórico do dia ficam no `localStorage` do próprio navegador, e nada é enviado para servidores de terceiros. Os relatos do 📝 saem pelo e-mail do próprio coordenador, só quando ele clica em Enviar.
 - **Telefones só na tela:** os números dos correios de voz aparecem no painel, como no próprio Five9, mas não são guardados, não vão no relato do 📝 e saem **parciais** no informe do dia (3 primeiros e 2 últimos dígitos).
 - **Repositório sem dados da operação:** nenhum nome de técnico, cliente, fila, ID, usuário ou senha está versionado. O `.gitignore` bloqueia arquivos de acesso locais, as saídas das ferramentas de investigação, o `config.local.json` e os pacotes de `dist/`, que levam o e-mail de quem recebe os relatos e os acordos.
@@ -68,7 +69,7 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 ├── extensao/                    a extensão (Manifest V3)
 │   ├── manifest.json
 │   ├── config.js                configuração do pacote (vazia aqui; preenchida por empacotar.ps1)
-│   ├── vigia.js                 todo o código: leitura, regras, acordos, painel, som, animações, janela própria, feedback, informe, fase 2
+│   ├── vigia.js                 todo o código: leitura, regras, acordos, painel, som, animações, janela própria, feedback, informe, ficha do técnico
 │   ├── LEIAME.md                instalação, uso e distribuição, em português
 │   └── LEEME.md                 guia em espanhol para supervisão e coordenação (vai no pacote)
 ├── docs/
@@ -97,7 +98,7 @@ Para o Firefox, veja [extensao/LEIAME.md](extensao/LEIAME.md). Para a TI instala
 #   { "feedbackEmail": "pessoa@empresa.com",
 #     "acuerdos": [ { "nombre": "Cliente", "campanas": "TEXTO_DAS_CAMPANHAS", "colas": "TEXTO_DA_FILA", "avisoMin": 8, "limiteMin": 10 } ],
 #     "limitesPausa": { "Reunión": 60 },
-#     "religarCanales": false }
+#     "religarCanales": false }   # true = simulação da fase 2
 .\ferramentas\empacotar.ps1       # gera dist\vigia-five9\ (sempre a mesma pasta) e dist\vigia-five9-{versão}.zip, com o guia LEEME.md em espanhol
 ```
 
@@ -111,7 +112,7 @@ cd ferramentas
 Veja [ferramentas/README.md](ferramentas/README.md) e [docs/arquitetura.md](docs/arquitetura.md).
 
 ## Testes
-O checklist está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só deve ir para o modo Automático depois de alguns dias em Simulación, com um coordenador.
+O checklist está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A ficha do técnico tem testes próprios (seção M): os botões mudam o Five9 de verdade, então teste com um técnico combinado.
 
 ## Versão atual
-**0.9.0.** Veja o [CHANGELOG](CHANGELOG.md).
+**0.10.0.** Veja o [CHANGELOG](CHANGELOG.md).
