@@ -1,6 +1,6 @@
 # Vigía Five9
 
-Extensão de navegador que ajuda a coordenação de um contact center a acompanhar os técnicos na tela de supervisão do **Five9** (Supervisor de Escritorio Plus). Ela vigia, em tempo real, quem está em Listo com canais desligados, quem entrou em pausa e por quanto tempo, e quem tem habilidades (filas) desativadas.
+Extensão de navegador que ajuda a coordenação de um contact center a acompanhar os técnicos na tela de supervisão do **Five9** (Supervisor de Escritorio Plus). Ela vigia, em tempo real, quem está em Listo com canais desligados, quem entrou em pausa e por quanto tempo (com limite por tipo de pausa), quem tem habilidades (filas) desativadas e as filas com chamadas esperando sem técnico livre.
 
 > Projeto independente, **sem vínculo com a Five9**. Ele usa as interfaces internas da própria tela de supervisão, que podem mudar em atualizações da Five9. Veja [Riscos](docs/investigacao-tecnica.md#6-riscos).
 
@@ -17,8 +17,8 @@ Uma extensão que roda dentro da tela de supervisão, **na sessão de cada coord
 
 | Fase | O que faz | Situação |
 |---|---|---|
-| **1. Vigiar e avisar** | Painel, avisos e som. **Não altera nada no Five9** | ✅ pronta, **em teste** |
-| **2. Religar canais** | Religa sozinho os canais de quem está em Listo sem todos os canais | 🗓️ planejada ([roadmap](docs/roadmap.md)) |
+| **1. Vigiar e avisar** | Painel, avisos, som e informe do dia. **Não altera nada no Five9** | ✅ pronta, **em teste** |
+| **2. Religar canais** | Religa sozinho os canais de quem está em Listo sem todos os canais | 🧪 opcional, desligada por padrão; precisa ser incluída no pacote e ligada no painel ([roadmap](docs/roadmap.md)) |
 | Habilidades | Só avisa. A supervisão mantém o controle | por decisão, a extensão não altera |
 
 ## Fase 1: o que o painel mostra
@@ -26,6 +26,8 @@ A interface do painel é **toda em espanhol**, como o Five9. Entre parênteses, 
 - 🔴 **Em Listo com canal desligado** ("En Listo con canal desconectado"): técnico em Listo com algum canal do seu cadastro desligado há mais de 15 s, com há quanto tempo está assim.
 - 🟢 **Disponíveis** ("Listos y disponibles"): técnicos em Listo, **sem nenhuma interação** (nem chat, e-mail ou ligação) e com todos os canais, com há quanto tempo estão livres. O total fica numa pílula verde no cabeçalho.
 - 🟡 **Em pausa** ("En pausa"): motivo e tempo na pausa, com um emoji animado por tipo de pausa (💩 WC, 🍔 Comida, ☕ Break, 📅 Cita…). Toca um **som** quando alguém entra em pausa ou troca de pausa.
+  - **Limite por tipo de pausa** (padrões: WC e Baño 10 min, Descanso 15, Pausa activa 10, Comida 60; configuráveis no pacote): quem passa fica em vermelho com "⏱️ +N min", e sai um aviso ⏱️ com som.
+- 📞 **Filas sem técnico livre** ("Llamadas en cola sin técnicos libres"): fila com chamadas esperando há 30 s e nenhum dos técnicos conectados à habilidade livre, com quantos estão atendendo, em pausa ou sem a Voz.
 - ⚪ **Pausas encerradas hoje** ("Pausas finalizadas hoy"): histórico com a **duração de cada pausa** e o que veio depois (outra pausa, Listo ou Desconectado).
 - 🟣 **Com habilidades inativas** ("Con habilidades inactivas"): técnicos logados com filas desativadas.
 - **Animações:** ao entrar ou trocar de pausa, aparece uma animação grande com o técnico e uma frase. O WC tem 💩 pulando com "¡Al baño!" e som de "plop"; a volta para Listo tem 🎉 "¡De vuelta!". O botão ✨ desliga as animações.
@@ -36,7 +38,10 @@ A interface do painel é **toda em espanhol**, como o Five9. Entre parênteses, 
 - **📝 Falhas e sugestões:** o coordenador escreve o que aconteceu ou a ideia, e o Vigía abre o e-mail dele com o relato pronto, mais os dados técnicos (versão, navegador, totais), sem nomes de técnicos.
 - 📼 **Acordos** ("Acuerdo …: llamadas y buzones de voz"), opcional, configurado no pacote:
   - chamadas de entrada recebidas, gestionadas e abandonadas das campanhas de um cliente, para cruzar com os tickets;
-  - os correios de voz do dia desse cliente, com o tempo de espera de cada um e avisos aos 8 e aos 10 minutos, para devolver a ligação a tempo.
+  - os correios de voz do dia desse cliente, com o tempo de espera de cada um e avisos aos 8 e aos 10 minutos, para devolver a ligação a tempo;
+  - histórico por dia (90 dias, sem telefones) e busca das filas onde caem os correios de voz.
+- 📊 **Informe del día (Excel):** resumo e arquivos CSV das pausas, dos correios de voz (telefone parcial), dos acordos por dia e dos canais religados.
+- 🔁 **Fase 2 (opcional):** com `religarCanales: true` no pacote, cada coordenador escolhe Apagado, Simulación (só registra) ou Automático (religa, com confirmação).
 
 Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 
@@ -50,8 +55,9 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 ## Segurança e privacidade
 - **Sem credenciais:** a extensão **não pede, não vê e não guarda** usuário nem senha. Ela usa a sessão de quem fez o login.
 - **Só leitura na fase 1:** as chamadas de rede próprias leem os nomes dos motivos de pausa e, com acordos configurados, as campanhas, as filas e as listas de correios de voz. Para ler uma lista de correios de voz, o Five9 exige criar uma "vista" de consulta, que o Vigía apaga logo depois. Nenhum correio de voz é alterado.
+- **Fase 2 só com dupla permissão:** o Vigía só muda os canais de um técnico (a mesma ação do menu "Cambiar de estado") se o pacote tiver `religarCanales: true` **e** o coordenador escolher 🔁 Automático no painel, com confirmação. Nunca mexe em habilidades nem em pausas.
 - **Nada sai do navegador:** preferências e histórico do dia ficam no `localStorage` do próprio navegador, e nada é enviado para servidores de terceiros. Os relatos do 📝 saem pelo e-mail do próprio coordenador, só quando ele clica em Enviar.
-- **Telefones só na tela:** os números dos correios de voz aparecem no painel, como no próprio Five9, mas não são guardados nem vão no relato do 📝.
+- **Telefones só na tela:** os números dos correios de voz aparecem no painel, como no próprio Five9, mas não são guardados, não vão no relato do 📝 e saem **parciais** no informe do dia (3 primeiros e 2 últimos dígitos).
 - **Repositório sem dados da operação:** nenhum nome de técnico, cliente, fila, ID, usuário ou senha está versionado. O `.gitignore` bloqueia arquivos de acesso locais, as saídas das ferramentas de investigação, o `config.local.json` e os pacotes de `dist/`, que levam o e-mail de quem recebe os relatos e os acordos.
 
 ## Estrutura do repositório
@@ -62,14 +68,15 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 ├── extensao/                    a extensão (Manifest V3)
 │   ├── manifest.json
 │   ├── config.js                configuração do pacote (vazia aqui; preenchida por empacotar.ps1)
-│   ├── vigia.js                 todo o código: leitura, regras, acordos, painel, som, animações, janela própria, feedback
+│   ├── vigia.js                 todo o código: leitura, regras, acordos, painel, som, animações, janela própria, feedback, informe, fase 2
 │   ├── LEIAME.md                instalação, uso e distribuição, em português
 │   └── LEEME.md                 guia em espanhol para supervisão e coordenação (vai no pacote)
 ├── docs/
 │   ├── investigacao-tecnica.md  como a tela do Five9 funciona por dentro (dados, eventos, chamadas)
 │   ├── arquitetura.md           como o Vigía funciona: ciclo, regras, interface, armazenamento
 │   ├── fase1-plano-de-testes.md checklist de testes da fase 1
-│   └── roadmap.md               fases, decisões tomadas e pendentes
+│   ├── roadmap.md               fases, decisões tomadas e pendentes
+│   └── distribuicao-ti.md       como a TI pode instalar e atualizar a extensão em todos os computadores
 └── ferramentas/                 scripts PowerShell para investigar e testar com um Edge de depuração
     └── README.md
 ```
@@ -81,15 +88,17 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 3. Clique em **Carregar sem pacote** e escolha a pasta `extensao/`.
 4. Abra a tela de supervisão do Five9. O painel aparece no canto inferior direito.
 
-Para o Firefox e para a distribuição pela TI, veja [extensao/LEIAME.md](extensao/LEIAME.md).
+Para o Firefox, veja [extensao/LEIAME.md](extensao/LEIAME.md). Para a TI instalar e atualizar em todos os computadores, veja [docs/distribuicao-ti.md](docs/distribuicao-ti.md).
 
 **Gerar o pacote para o time:**
 ```powershell
 # uma vez: config.local.json na raiz (fica fora do GitHub), com quem recebe os relatos do 📝
 # e, se quiser, os acordos acompanhados:
 #   { "feedbackEmail": "pessoa@empresa.com",
-#     "acuerdos": [ { "nombre": "Cliente", "campanas": "TEXTO_DAS_CAMPANHAS", "avisoMin": 8, "limiteMin": 10 } ] }
-.\ferramentas\empacotar.ps1       # gera dist\vigia-five9-{versão}.zip, com o guia LEEME.md em espanhol
+#     "acuerdos": [ { "nombre": "Cliente", "campanas": "TEXTO_DAS_CAMPANHAS", "colas": "TEXTO_DA_FILA", "avisoMin": 8, "limiteMin": 10 } ],
+#     "limitesPausa": { "Reunión": 60 },
+#     "religarCanales": false }
+.\ferramentas\empacotar.ps1       # gera dist\vigia-five9\ (sempre a mesma pasta) e dist\vigia-five9-{versão}.zip, com o guia LEEME.md em espanhol
 ```
 
 **Desenvolver e testar sem instalar:**
@@ -102,7 +111,7 @@ cd ferramentas
 Veja [ferramentas/README.md](ferramentas/README.md) e [docs/arquitetura.md](docs/arquitetura.md).
 
 ## Testes
-O checklist da fase 1 está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só começa depois que a fase 1 for validada pelos coordenadores.
+O checklist está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só deve ir para o modo Automático depois de alguns dias em Simulación, com um coordenador.
 
 ## Versão atual
-**0.8.0.** Veja o [CHANGELOG](CHANGELOG.md).
+**0.9.0.** Veja o [CHANGELOG](CHANGELOG.md).

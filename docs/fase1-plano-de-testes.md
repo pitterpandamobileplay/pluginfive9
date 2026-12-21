@@ -1,12 +1,12 @@
 # Vigía Five9, fase 1: plano de testes
 
-Versão da extensão: **0.8.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
+Versão da extensão: **0.9.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
 
 **Como preencher:** marque ✅ quando passar e ❌ quando falhar, e anote em **Observação** o que viu. Para os testes de canais, pausas e habilidades, combine antes com **um técnico de teste** que possa mudar de estado quando você pedir.
 
 **Textos esperados:** o painel está em espanhol, então os textos entre aspas abaixo estão em espanhol, como aparecem na tela.
 
-**Lembrete:** a fase 1 só avisa. Se algo mudar no Five9 por causa do Vigía, isso é um defeito grave (teste G3).
+**Lembrete:** a fase 1 só avisa. Se algo mudar no Five9 por causa do Vigía com a fase 2 em ⏹ Apagado ou 🧪 Simulación, isso é um defeito grave (testes G3 e M3). A fase 2 tem testes próprios (seção M), só com um pacote que a inclua.
 
 ## A. Instalação e login
 | # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
@@ -121,7 +121,7 @@ Só com um pacote que traga acordos (`acuerdos` em `config.local.json`).
 |---|---|---|---|---|---|
 | I1 | Seção | Abrir o painel | "Acuerdo {nome}: llamadas y buzones de voz" é a primeira seção. Sem acordos no pacote, ela não aparece | | |
 | I2 | Chamadas | Comparar a linha 📞 Llamadas com "Estadísticas de campaña" do Five9 (mesmas campanhas, mesmo filtro) | Recebidas = soma de "Total de llamadas"; gestionadas e abandonadas também batem. O período aparece ao lado | | |
-| I3 | Dica do período | Com o filtro em "Hora", ler a seção. Depois mudar para Filtros → Intervalo de tiempo → «Día» | Com "Hora", aparece a dica para escolher «Día». Com «Día», a dica some e os números passam a ser do dia | | |
+| I3 | Dica do período | Com o filtro em "Hora", ler a seção. Depois, no Five9: «Configurar filtros globales» (ao lado de «Nueva vista») → «Ajustar los filtros...» → Intervalo de tiempo: «Día» | Com "Hora", aparece a dica com esse caminho. Com «Día», a dica some e os números passam a ser do dia | | |
 | I4 | Sem correios de voz | Num momento sem correios de voz do acordo | 📭 "ninguno hoy" ou "ninguno desde las HH:MM". A pílula azul não aparece no cabeçalho | | |
 | I5 | Demonstração | No console (F12): `__vigiaFive9.demo('buzon')` | Pílula azul "1", linha 600 000 000 amarela (7 min), aviso 📼, animação e três tons subindo | | |
 | I6 | Aviso dos 8 min | Esperar uns 20 s depois de I5 | A linha fica vermelha e treme; aviso ⏰ "quedan 2 min para los 10" com quatro bipes. Some depois de 2 min | | |
@@ -131,6 +131,51 @@ Só com um pacote que traga acordos (`acuerdos` em `config.local.json`).
 | I10 | Recarregar | Recarregar o Five9 depois de I7 | O correio de voz do dia continua na lista | | |
 | I11 | Nada muda no Five9 | Conferir o correio de voz na tela de correios de voz do Five9 | O Vigía não aceita, move nem apaga correios de voz | | |
 | I12 | Som desligado | 🔕 e repetir I5 | Aviso e animação aparecem, sem som | | |
+| I13 | Filas conhecidas | Com `colas` no pacote, passar o mouse sobre a linha 📼 Buzones de voz | A dica lista "Colas del acuerdo: …". Os correios de voz processados antes de abrir o painel também aparecem | | |
+| I14 | Busca das filas | Pacote sem `colas`, num navegador que nunca buscou: clicar na linha 🔎 "Pulsa aquí para buscarlas" | A linha mostra "Buscando las colas… N de M" e termina em 1–2 min. Se achar, aviso com o nome das filas e a dica de I13 passa a listá-las | | |
+| I15 | Dias anteriores | No dia seguinte a um dia com o filtro em «Día» | Linha "📅 Días anteriores" com o resumo do último dia; a dica mostra até 7 dias, sem telefones | | |
+
+## J. Limite de tempo por tipo de pausa
+| # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
+|---|---|---|---|---|---|
+| J1 | Demonstração | No console: `__vigiaFive9.demo('limite')` | Aviso ⏱️ "tecnico.demo lleva 12 min en WC (límite: 10 min)", animação e som de dois tons descendo | | |
+| J2 | Limite real | Técnico de teste em WC por mais de 10 min | Ao passar de 10 min: aviso ⏱️ uma vez, com som. Em "En pausa", a linha fica vermelha com "⏱️ +N min" e aparece o botão "⏱️ Sobre el límite" | | |
+| J3 | Filtro | Clicar em "⏱️ Sobre el límite" | Só os técnicos acima do limite | | |
+| J4 | Sem repetir | Continuar em WC depois de J2 | Nenhum aviso novo da mesma pausa | | |
+| J5 | Abrir já acima | Recarregar o Five9 com alguém acima do limite | A linha fica vermelha, sem aviso | | |
+| J6 | Pausa encerrada | O técnico de J2 volta para Listo | Em "Pausas finalizadas hoy", a pausa aparece em vermelho; a dica diz quantos minutos passou | | |
+| J7 | Nome em inglês | Técnico em "Meal" (Comida) | Vale o limite de Comida (60 min); a dica da linha mostra o limite | | |
+| J8 | Limites do pacote | Pacote com `limitesPausa` (ex.: `{"Reunión": 60}`) | Reunión passa a ter limite. `__vigiaFive9.status().limitesPausa` lista todos | | |
+
+## K. Filas sem técnico livre
+| # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
+|---|---|---|---|---|---|
+| K1 | Demonstração | `__vigiaFive9.demo('cola')` | Aviso 📞 "COLA_DEMO: 2 llamadas esperando y ningún técnico libre (…)", animação e três bipes | | |
+| K2 | Normal | Abrir o painel num momento tranquilo | "Llamadas en cola sin técnicos libres" diz "Ninguno"; nenhuma pílula laranja no cabeçalho | | |
+| K3 | Caso real | Uma fila com chamada esperando 30 s e todos os técnicos dela ocupados ou em pausa | Linha com a fila, as chamadas e "N conectados con la habilidad: X atendiendo, Y en pausa"; aviso 📞 uma vez; pílula laranja no cabeçalho | | |
+| K4 | Fim | Um técnico da fila fica livre ou a fila esvazia | A linha some | | |
+
+## L. Informe del día
+| # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
+|---|---|---|---|---|---|
+| L1 | Abrir | Clicar em "📊 Informe del día (Excel)" no rodapé | Quadro com o resumo do dia e os botões de download | | |
+| L2 | Pausas | Baixar o arquivo de pausas e abrir no Excel | Abre com colunas separadas e acentos corretos; uma linha por pausa, com limite e minutos acima | | |
+| L3 | Correios de voz | Baixar o arquivo de correios de voz | Telefones parciais (ex.: `600****00`), nunca o número completo | | |
+| L4 | Na janela flutuante | Repetir L2 com o painel na janela ⧉ | O download funciona | | |
+
+## M. Fase 2: religar canais (só com um pacote com `religarCanales: true`)
+| # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
+|---|---|---|---|---|---|
+| M1 | Aparece desligada | Abrir o painel | Seção "Canales religados hoy (fase 2)" no fim, com ⏹ Apagado escolhido. Nada é religado | | |
+| M2 | Pacote sem fase 2 | Pacote sem `religarCanales` | A seção não aparece | | |
+| M3 | Simulación | Escolher 🧪 Simulación; técnico de teste tira um canal | Depois de 15 s + até 20 s: linha "simulación: se religarían" na seção. **O canal continua desligado no Five9** | | |
+| M4 | Sem repetir | F5 depois de N3, com o canal ainda desligado | Nenhuma linha nova de simulação para o mesmo técnico e canais | | |
+| M5 | Automático pede confirmação | Clicar em 🔁 Automático | Aparece "✔ Sí, religar de verdad" e "Cancelar". Cancelar volta ao modo anterior | | |
+| M6 | Religar | Confirmar; técnico de teste tira o Correo de voz | Em até ~35 s o canal volta no Five9; aviso 🔁 "Canales religados"; linha "religados" na seção | | |
+| M7 | Em ligação | Técnico de teste em ligação tira um canal | A linha do canal diz "se religará al terminar"; religa só depois da ligação | | |
+| M8 | Pausa intacta | Técnico de teste entra em pausa | Nada é enviado; a pausa continua | | |
+| M9 | Desistência | Técnico de teste tira o canal de novo 3 vezes em 30 min | Na 4ª, aviso ✋ "vuelve a quitar canales" e para de religar esse técnico por um tempo | | |
+| M10 | Habilidades | Conferir as habilidades do técnico de teste depois de N6 | Nenhuma habilidade mudou | | |
 
 ## Problemas encontrados
 | Data/hora | Coordenador | Navegador | Teste | O que aconteceu | Print? |
@@ -144,4 +189,5 @@ Só com um pacote que traga acordos (`acuerdos` em `config.local.json`).
 - **O histórico de pausas é de cada computador** e cobre só o período em que a tela de supervisão esteve aberta.
 - **Com o painel minimizado não há animação grande**, só o aviso piscando na barra. Não cabe na barra.
 - **O navegador pode impor uma altura mínima** à janela minimizada, um pouco maior que a barra.
-- **Acordos:** as chamadas são o total das campanhas, sem divisão por técnico. Sem `colas` configuradas, correios de voz que chegaram e foram processados antes de abrir o painel não aparecem. "Devueltos a tiempo" conta só os que o painel viu pendentes.
+- **Acordos:** as chamadas são o total das campanhas, sem divisão por técnico. Sem `colas` configuradas e antes da busca de filas, correios de voz que chegaram e foram processados antes de abrir o painel não aparecem. "Devueltos a tiempo" conta só os que o painel viu pendentes.
+- **Informe del día:** só tem o que o painel daquele computador viu. O histórico por dia dos acordos também é de cada navegador.

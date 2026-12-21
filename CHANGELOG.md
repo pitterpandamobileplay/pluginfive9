@@ -2,6 +2,38 @@
 
 Versões da extensão Vigía Five9 (`extensao/`).
 
+## [0.9.0] - 2026-12-21
+### Adicionado
+- **Limite de tempo por tipo de pausa.** Padrões: WC 10 min, Baño 10, Descanso 15, Pausa activa 10, Comida 60. A configuração do pacote (`limitesPausa`) muda ou acrescenta limites; 0 tira o limite daquele tipo.
+  - Quem passa do limite fica em vermelho em "En pausa", com "⏱️ +N min" e um filtro "⏱️ Sobre el límite".
+  - Um aviso ⏱️ por pausa, com som próprio, quando o técnico cruza o limite. As pausas que já estavam acima do limite ao abrir o painel são marcadas sem aviso.
+  - As pausas encerradas acima do limite ficam destacadas em "Pausas finalizadas hoy".
+- **Filas com chamadas esperando e sem técnico livre** ("Llamadas en cola sin técnicos libres"): uma fila com chamadas na espera há 30 s, com técnicos conectados à habilidade e nenhum deles livre. Mostra quantos estão atendendo, em pausa ou sem a Voz. Um aviso 📞 por episódio, com som próprio.
+- **📊 Informe del día (Excel)**, no rodapé: resumo do dia e quatro arquivos CSV (abrem no Excel, com `;` e vírgula decimal):
+  - pausas do dia, com duração, limite e minutos acima do limite;
+  - correios de voz dos acordos, com o **telefone parcial** (3 primeiros e 2 últimos dígitos);
+  - resumo dos acordos por dia;
+  - canais religados (fase 2).
+- **Histórico por dia dos acordos:** chamadas, correios de voz e quantos foram devolvidos a tempo ficam guardados no navegador por 90 dias, sem telefones. A linha "📅 Días anteriores" mostra os últimos dias.
+  - As chamadas só entram no histórico quando o filtro do Five9 está em «Día», para não misturar períodos.
+- **Busca das filas dos correios de voz:** quando o acordo não tem `colas` configuradas, a linha 🔎 "Aún no se sabe en qué colas caen los buzones de voz del acuerdo. Pulsa aquí para buscarlas" lê as filas uma a uma (só leitura) e guarda as que têm correios de voz do acordo. A partir daí, o painel mostra o dia completo, inclusive os já processados. Também por `__vigiaFive9.buscarColas()`.
+- **Fase 2, religar canais (opcional e desligada por padrão).** Só aparece com `religarCanales: true` na configuração do pacote; cada coordenador escolhe no painel:
+  - ⏹ **Apagado** (padrão);
+  - 🧪 **Simulación:** registra a quem religaria, sem mudar nada no Five9;
+  - 🔁 **Automático:** pede confirmação e religa os canais do cadastro de quem está em Listo sem eles.
+    - Espera até 20 s aleatórios: com vários coordenadores, normalmente só um age.
+    - Não age em ligação ou ACW (espera terminar), em pausa nem desconectado.
+    - Faz no máximo 3 tentativas em 30 min por técnico, com 2 min entre elas; depois só avisa.
+
+  A seção "Canales religados hoy (fase 2)" lista cada ação e o resultado. Habilidades continuam intocadas.
+- `__vigiaFive9.demo('limite' | 'cola' | 'religar')` e `__vigiaFive9.informe(tipo)`. `status()` mostra os limites, as pausas acima do limite, as filas sem técnicos, as filas conhecidas dos acordos, os dias guardados e o modo da fase 2.
+
+### Alterado
+- A dica do filtro do dia agora mostra o caminho exato no Five9: «Configurar filtros globales» (ao lado de «Nueva vista») → «Ajustar los filtros...» → Intervalo de tiempo: «Día».
+- **O pacote fica sempre na mesma pasta, `dist\vigia-five9`.** Para atualizar, basta substituir os arquivos e clicar em ↻ (Recargar). O `.zip` continua com a versão no nome.
+- `empacotar.ps1` confere `limitesPausa` e `religarCanales` e mostra no fim se a fase 2 está incluída.
+- O relato do 📝 leva também as pausas acima do limite, as filas sem técnicos e o modo da fase 2.
+
 ## [0.8.0] - 2026-12-21
 ### Adicionado
 - **Acordos acompanhados:** seção opcional no topo do painel, "Acuerdo {nome}: llamadas y buzones de voz", para clientes com prazo de retorno dos correios de voz. Os acordos ficam na configuração do pacote (`acuerdos` em `config.local.json`). **O nome do cliente e das campanhas nunca vão para o GitHub.**

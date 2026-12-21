@@ -1,20 +1,22 @@
-# Vigía Five9: fase 1
+# Vigía Five9
 
 Extensão de navegador para a tela de supervisão do Five9 (Supervisor de Escritorio Plus). Ela mostra um painel no canto inferior direito da página e avisa o coordenador sobre os técnicos. **Todos os textos do painel aparecem em espanhol.**
 
 **Cada coordenador usa o seu próprio usuário e senha do Five9.** A extensão não pede, não vê e não guarda senha: ela funciona dentro da sessão de quem fez o login. O painel mostra os técnicos que esse usuário pode supervisionar.
 
-**Esta fase não altera nada no Five9.** Ela só lê os dados que a tela de supervisão já tem.
+**A fase 1 não altera nada no Five9.** Ela só lê os dados que a tela de supervisão já tem. A **fase 2** (religar canais) é opcional, vem desligada e só existe se o pacote a incluir: veja [Fase 2](#fase-2-religar-canais-opcional).
 
 ## O que o painel mostra
 | Seção (como aparece no painel) | Conteúdo |
 |---|---|
 | **Acuerdo …: llamadas y buzones de voz** | Só quando o pacote tem acordos configurados. Mostra as chamadas de entrada e os correios de voz do dia das campanhas de um cliente. Veja [Acordos](#acordos-chamadas-e-correios-de-voz). |
+| **Llamadas en cola sin técnicos libres** | Filas com chamadas esperando há 30 s ou mais, com técnicos conectados à habilidade e **nenhum livre**. Mostra quantas chamadas esperam e quantos técnicos estão atendendo, em pausa ou sem a Voz. Normalmente diz "Ninguno". Veja [Filas sem técnico livre](#filas-sem-técnico-livre). |
 | **En Listo con canal desconectado** | Técnico em Listo com algum canal do seu cadastro desligado (Voz, Correo de voz, Chat ou Correo electrónico) há mais de 15 segundos. Mostra há quanto tempo o canal está desligado. Canais que o técnico não tem cadastrados são ignorados. |
 | **Listos y disponibles** | Técnicos em Listo, **sem nenhuma interação em andamento** (ligação, ACW, chat, e-mail, caso ou correio de voz) e **com todos os canais** do seu cadastro. Mostra desde quando estão livres e há quanto tempo, com quem está livre há mais tempo no topo. O total fica na pílula verde do cabeçalho. |
-| **En pausa** | Técnicos em No listo, com o motivo, um emoji animado do tipo de pausa e o tempo na pausa. Se o Five9 reiniciar o contador sem o técnico trocar de motivo (por exemplo, numa ligação durante a pausa), o Vigía continua contando desde o início. |
-| **Pausas finalizadas hoy** | Cada pausa que terminou, com a duração e o que veio depois (outra pausa, Listo ou Desconectado). Passe o mouse para ver o horário de início e de fim. |
+| **En pausa** | Técnicos em No listo, com o motivo, um emoji animado do tipo de pausa e o tempo na pausa. Se o Five9 reiniciar o contador sem o técnico trocar de motivo (por exemplo, numa ligação durante a pausa), o Vigía continua contando desde o início. Quem passa do [limite do tipo de pausa](#limite-de-tempo-por-tipo-de-pausa) fica em vermelho, com "⏱️ +N min". |
+| **Pausas finalizadas hoy** | Cada pausa que terminou, com a duração e o que veio depois (outra pausa, Listo ou Desconectado). Passe o mouse para ver o horário de início e de fim. As que passaram do limite ficam em vermelho. |
 | **Con habilidades inactivas** | Técnicos logados com habilidades desativadas. O Vigía só avisa; não reativa nada. |
+| **Canales religados hoy (fase 2)** | Só quando o pacote inclui a fase 2. Os botões do modo e a lista do que foi religado (ou seria, em Simulación). |
 
 **Por que "disponível" não é o mesmo que "Listo".** Atendendo um chat ou um e-mail, o técnico continua em Listo para o Five9. Por isso o Vigía olha também quantas interações cada técnico tem abertas: só conta como disponível quem não tem nenhuma. O rodapé resume: "50 técnicos conectados: 23 disponibles, 7 atendiendo, 20 en pausa".
 
@@ -24,6 +26,8 @@ Avisos que aparecem sobre o painel:
 - **"entró en pausa"** ou **"cambió de pausa"**, com o tempo da pausa anterior. Estes dois **tocam um som**.
 - **"volvió a Listo"** ou **"se desconectó"**, com o tempo que ficou na pausa.
 - **Canal desconectado** e **habilidad desactivada**.
+- **⏱️ pausa acima do limite** ("lleva 11 min en WC (límite: 10 min)") e **📞 fila com chamadas esperando e nenhum técnico livre**, cada um com som próprio.
+- Com a fase 2 em Automático: **🔁 Canales religados** e **✋** quando o técnico volta a tirar os canais depois de 3 tentativas.
 - Com acordos: **📼 nuevo buzón de voz**, **⏰ aos 8 minutos** e **🚨 aos 10 minutos** sem retorno, todos com som, e **✅ processado**.
 
 ## Acordos: chamadas e correios de voz
@@ -31,7 +35,7 @@ Alguns clientes pedem que os correios de voz sejam devolvidos em poucos minutos,
 
 **Chamadas de entrada.** A linha **📞 Llamadas** soma as campanhas de entrada do acordo: **recebidas** ("Total de llamadas" do Five9), **gestionadas** (por técnicos ou pelas regras do IVR) e **abandonadas**. Passe o mouse para ver também as conectadas e as encerradas no IVR.
 - O período é o mesmo do Five9: o filtro **Intervalo de tiempo** de quem está logado. Ao lado dos números aparece qual é (Hora, Día, Turno…).
-- Para ver o **dia todo**, no Five9 vá em **Filtros → Intervalo de tiempo → «Día»**. Enquanto não for «Día», o painel mostra essa dica. O Vigía não muda o filtro, porque ele vale para toda a tela do coordenador.
+- Para ver o **dia todo**: no Five9, botão **«Configurar filtros globales»** (ao lado de **«Nueva vista»**, no alto da tela) → **«Ajustar los filtros...»** → **Intervalo de tiempo: «Día»**. Enquanto não for «Día», o painel mostra essa dica. O Vigía não muda o filtro, porque ele vale para toda a tela do coordenador.
 
 **Correios de voz.** Cada correio de voz do dia do acordo aparece numa linha, com o telefone, a fila, a hora em que chegou e o estado: En cola, Aceptado (um técnico pegou), Procesado ou Borrado.
 - Os pendentes ficam no topo, do mais antigo para o mais novo, com o tempo de espera: 🟢 até 5 min, 🟡 até 8 min, 🔴 depois de 8 min e 🔴 piscando a partir de 10 min.
@@ -41,9 +45,72 @@ Alguns clientes pedem que os correios de voz sejam devolvidos em poucos minutos,
 - A pílula azul do cabeçalho conta os pendentes e some quando não há nenhum.
 - Avisos, com som: **📼** quando chega um correio de voz novo (três tons subindo), **⏰** aos 8 minutos ("quedan 2 min") e **🚨** aos 10 minutos (quatro bipes). Os minutos podem mudar por acordo.
 
+**📅 Días anteriores.** Os totais de cada dia ficam guardados no navegador por 90 dias, sem telefones: chamadas recebidas, gestionadas e abandonadas, correios de voz, quantos foram medidos e devolvidos a tempo, e o tempo médio até processar. A linha mostra o último dia; passe o mouse para ver os últimos 7. O 📊 Informe del día baixa todos. As chamadas só entram no histórico quando o filtro está em «Día», para não misturar períodos.
+
+**Buscar as filas dos correios de voz.** Sem `colas` no pacote, o painel não sabe de antemão onde caem os correios de voz do acordo e mostra a linha 🔎 "Aún no se sabe en qué colas caen los buzones de voz del acuerdo. Pulsa aquí para buscarlas".
+- Um clique lê as filas uma a uma (uns 140 pedidos, 1–2 min, só leitura) e guarda neste navegador as que têm correios de voz do acordo. Daí em diante, o painel mostra o dia completo.
+- Também funciona pelo console: `__vigiaFive9.buscarColas()`.
+- Para todo o time, o melhor é pôr a fila encontrada em `colas` no pacote. Passe o mouse sobre a linha dos correios de voz para ver o nome dela.
+
 **Ver sem esperar um correio de voz:** no console (F12), `__vigiaFive9.demo('buzon')` mostra um correio de voz de demonstração (600 000 000). Ele fica vermelho em uns 20 segundos, com o aviso ⏰, e some em 2 minutos. Não muda nada no Five9.
 
 **Como o Vigía encontra os correios de voz.** Cada fila do Five9 recebe correios de voz de dezenas de campanhas. Quando o contador de correios de voz pendentes de uma fila muda, o Vigía lê a lista dos últimos 100 dessa fila e fica só com os das campanhas do acordo. Para ler a lista, o Five9 exige criar uma "vista" de consulta, que o Vigía apaga em seguida. **Nenhum correio de voz é aceito, movido ou apagado.**
+
+## Limite de tempo por tipo de pausa
+| Pausa | Limite padrão |
+|---|---|
+| WC, Baño | 10 min |
+| Pausa activa | 10 min |
+| Descanso | 15 min |
+| Comida | 60 min |
+
+O tipo é reconhecido pelo nome em espanhol ou pelo nome original do Five9 (Meal = Comida, Break = Descanso), sem diferenciar maiúsculas nem acentos. Os outros motivos não têm limite. O pacote pode mudar ou acrescentar limites com `limitesPausa`; 0 tira o limite.
+
+- Quem passa do limite fica em vermelho em "En pausa", com **⏱️ +N min** e o botão de filtro **⏱️ Sobre el límite**.
+- O aviso **⏱️** sai uma vez por pausa, com um som de dois tons descendo. Se o técnico troca de pausa, a conta recomeça.
+- Ao abrir o painel, quem já estava acima do limite fica em vermelho, sem aviso.
+- Em "Pausas finalizadas hoy", as pausas que passaram do limite ficam marcadas, e o 📊 informe mostra quantos minutos passaram.
+
+## Filas sem técnico livre
+A cada ciclo, o Vigía cruza as filas do Five9 (chamadas na espera) com as habilidades ativas dos técnicos conectados. Uma fila entra na seção **"Llamadas en cola sin técnicos libres"** quando:
+- tem chamadas esperando há **30 segundos** ou mais;
+- tem técnicos conectados com essa habilidade ativa;
+- **nenhum** desses técnicos está livre (em Listo com a Voz, sem interação).
+
+A linha mostra quantas chamadas esperam e como estão os técnicos (atendendo, em pausa, sem a Voz). O aviso **📞**, com três bipes, sai uma vez por episódio. Filas sem nenhum técnico conectado não entram: é outra situação (fora de horário, por exemplo).
+
+## 📊 Informe del día (Excel)
+O link **"📊 Informe del día (Excel)"** no rodapé abre um resumo do dia: pausas por tipo, pausas acima do limite, acordos e filas. Os botões baixam arquivos `.csv` que abrem direto no Excel, com separador `;`, vírgula decimal e acentos corretos:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `vigia-pausas-{data}.csv` | Cada pausa do dia vista pelo painel: técnico, tipo, data, início, fim, duração, minutos, limite, minutos acima do limite e o que veio depois |
+| `vigia-buzones-{data}.csv` | Cada correio de voz do dia dos acordos: acordo, data, chegada, **telefone parcial** (3 primeiros e 2 últimos dígitos), fila, estado, quem processou, quando, minutos até processar, se foi a tempo |
+| `vigia-dias-{data}.csv` | Os totais de cada dia guardado, por acordo |
+| `vigia-religados-{data}.csv` | Só com a fase 2: cada ação do dia (religado, simulação, erro, desistência) |
+
+- Os arquivos levam nomes de técnicos: são relatórios internos.
+- O informe só tem o que **este** painel viu. Se a tela foi aberta no meio da manhã, as pausas anteriores não estão.
+- Pelo console, `__vigiaFive9.informe('pausas')` devolve as mesmas linhas, sem baixar.
+
+## Fase 2: religar canais (opcional)
+Só existe quando o pacote tem `"religarCanales": true`. A seção **"Canales religados hoy (fase 2)"** aparece no fim do painel, com três modos. Cada coordenador escolhe o seu, que fica guardado no navegador dele:
+
+| Modo | O que faz |
+|---|---|
+| **⏹ Apagado** (padrão) | Nada. |
+| **🧪 Simulación** | Registra na lista a quem religaria e quais canais, **sem enviar nada ao Five9**. Cada queda é registrada uma vez, e não se repete ao recarregar a página nos 30 min seguintes. |
+| **🔁 Automático** | Pede confirmação ("✔ Sí, religar de verdad") e passa a religar. |
+
+**Como o Automático age**, para cada técnico em Listo sem algum canal do seu cadastro, passados os 15 s do aviso:
+1. Espera mais um tempo sorteado, de até 20 segundos. Com vários coordenadores em Automático, normalmente só um age; os outros veem o técnico já religado.
+2. Confere de novo o estado do técnico na hora. Não age se ele estiver em ligação ou ACW (espera terminar), em pausa ou desconectado.
+3. Envia ao Five9 a mesma troca de estado do menu "Cambiar de estado": os canais que o técnico já tinha mais os que faltam, só entre os canais do cadastro dele.
+4. Faz no máximo **3 tentativas em 30 minutos** por técnico, com 2 minutos entre elas. Depois disso, mostra **✋** e deixa de tentar por um tempo: o coordenador deve falar com o técnico.
+
+Cada ação fica na lista da seção, com a hora e o resultado (religados, erro, desistência), e no arquivo `vigia-religados` do informe. **Habilidades e pausas nunca são alteradas.**
+
+Recomendação: deixar alguns dias em **Simulación** para conferir se o Vigía acerta. Depois, **um coordenador por turno** em Automático.
 
 ## Animações
 Cada tipo de pausa tem o seu emoji, que fica se mexendo na linha do técnico. Quando alguém entra ou troca de pausa, aparece uma animação grande por cerca de 2 segundos, com o nome do técnico e uma frase:
@@ -109,9 +176,9 @@ O texto escrito fica guardado ao fechar o quadro (Cerrar ou Esc) e é apagado de
 
 **Quem recebe os relatos** é definido no pacote distribuído ao time (`config.js`, gerado por `ferramentas/empacotar.ps1` a partir de `config.local.json`). No GitHub o `config.js` fica vazio: instalado direto da pasta `extensao`, o e-mail abre sem destinatário e o coordenador escreve o endereço.
 
-As escolhas (minimizado, som, animações, seções recolhidas, filtros, tamanho da janela) ficam guardadas neste navegador. O histórico de pausas também fica neste computador, para este coordenador, durante o dia. Ele só registra pausas que terminaram enquanto a tela de supervisão estava aberta.
+As escolhas (minimizado, som, animações, seções recolhidas, filtros, tamanho da janela, modo da fase 2) ficam guardadas neste navegador. O histórico de pausas também fica neste computador, para este coordenador, durante o dia. Ele só registra pausas que terminaram enquanto a tela de supervisão estava aberta. Também ficam aqui as filas conhecidas dos acordos, os totais por dia dos acordos (90 dias, sem telefones) e a lista do dia da fase 2.
 
-**Ver a animação sem esperar um técnico:** abra o console do navegador (F12) na tela do Five9 e digite `__vigiaFive9.demo('WC')`. Funciona com o nome de qualquer pausa, por exemplo `demo('Comida')`, e com `demo('Listo')`. Aparece como "tecnico.demo · … (demostración)" e não muda nada no Five9.
+**Ver a animação sem esperar um técnico:** abra o console do navegador (F12) na tela do Five9 e digite `__vigiaFive9.demo('WC')`. Funciona com o nome de qualquer pausa, por exemplo `demo('Comida')`, e com `demo('Listo')`. Também há `demo('limite')` (pausa acima do limite), `demo('cola')` (fila sem técnico livre), `demo('buzon')` e `demo('religar')` (só o aviso, sem enviar nada). Aparece como "tecnico.demo · … (demostración)" e não muda nada no Five9.
 
 ## Instalação
 
@@ -122,16 +189,22 @@ Para entregar aos coordenadores, gere o pacote em vez de copiar a pasta `extensa
    {
      "feedbackEmail": "pessoa@empresa.com",
      "acuerdos": [
-       { "nombre": "Cliente", "campanas": "TEXTO_DAS_CAMPANHAS", "avisoMin": 8, "limiteMin": 10 }
-     ]
+       { "nombre": "Cliente", "campanas": "TEXTO_DAS_CAMPANHAS", "colas": "TEXTO_DA_FILA", "avisoMin": 8, "limiteMin": 10 }
+     ],
+     "limitesPausa": { "Reunión": 60 },
+     "religarCanales": false
    }
    ```
    Campos de cada acordo:
    - `nombre`: como o acordo aparece no painel.
    - `campanas`: texto contido no nome das campanhas do cliente no Five9, sem diferenciar maiúsculas nem acentos. Pode ser uma lista: `["TEXTO1", "TEXTO2"]`.
    - `avisoMin` e `limiteMin` (opcionais, padrão 8 e 10): minutos do aviso ⏰ e do aviso 🚨.
-   - `colas` (opcional): texto do nome das filas onde caem os correios de voz do cliente. Sem ele, o painel mostra os correios de voz que chegarem **depois** de ser aberto. Com ele, mostra também os do dia que já foram processados antes.
-2. Rode `ferramentas\empacotar.ps1`. Ele gera `dist\vigia-five9-{versão}\` e `dist\vigia-five9-{versão}.zip`, com o `config.js` preenchido e o guia em espanhol `LEEME.md`.
+   - `colas` (opcional): texto do nome das filas onde caem os correios de voz do cliente. Sem ele, o painel mostra os correios de voz que chegarem **depois** de ser aberto, até o coordenador usar a busca de filas. Com ele, mostra também os do dia que já foram processados antes.
+
+   Outros campos (opcionais):
+   - `limitesPausa`: minutos por tipo de pausa, além dos padrões (WC e Baño 10, Pausa activa 10, Descanso 15, Comida 60). O nome é comparado sem maiúsculas nem acentos; 0 tira o limite.
+   - `religarCanales`: `true` inclui a fase 2 no painel (cada coordenador ainda precisa escolher o modo). Padrão `false`.
+2. Rode `ferramentas\empacotar.ps1`. Ele gera `dist\vigia-five9\` (sempre a mesma pasta) e `dist\vigia-five9-{versão}.zip`, com o `config.js` preenchido e o guia em espanhol `LEEME.md`. No fim, mostra os acordos, os limites extras e se a fase 2 está incluída.
 3. Envie o `.zip` ao time. O `LEEME.md` dentro dele explica a instalação em espanhol.
 
 A pasta `dist\` também fica fora do GitHub, porque o `config.js` dela leva o e-mail e o nome dos clientes.
@@ -140,12 +213,12 @@ A pasta `dist\` também fica fora do GitHub, porque o `config.js` dela leva o e-
 1. Copie a pasta `extensao`, ou descompacte o `.zip` do pacote, numa pasta fixa do computador do coordenador. O navegador carrega a extensão dessa pasta: ela não pode ser apagada nem movida depois.
 2. Abra `edge://extensions` no Edge ou `chrome://extensions` no Chrome.
 3. Ative o **Modo de desenvolvedor**.
-4. Clique em **Carregar sem pacote** e escolha a pasta que contém o `manifest.json` (`extensao` ou `vigia-five9-{versão}`).
+4. Clique em **Carregar sem pacote** e escolha a pasta que contém o `manifest.json` (`extensao` ou `vigia-five9`).
 5. Abra ou recarregue a tela de supervisão do Five9. O painel aparece em alguns segundos.
 
-Para atualizar para uma versão nova, substitua os arquivos da pasta e clique em **Recarregar** (↻) na extensão, em `edge://extensions`. Depois recarregue a tela do Five9.
+Para atualizar para uma versão nova, substitua os arquivos da pasta e clique em **Recarregar** (↻) na extensão, em `edge://extensions`. Depois recarregue a tela do Five9. Como a pasta do pacote tem sempre o mesmo nome (`vigia-five9`), não é preciso remover e carregar de novo. Quem carregou uma pasta antiga com a versão no nome (até a 0.8.0) precisa trocar uma vez.
 
-Se a política da empresa bloquear o modo de desenvolvedor, a TI pode distribuir a extensão por política do navegador.
+Se a política da empresa bloquear o modo de desenvolvedor, ou para instalar e atualizar em todos os computadores de uma vez, a TI pode distribuir a extensão por política do navegador: veja [docs/distribuicao-ti.md](../docs/distribuicao-ti.md).
 
 ### Firefox (versão 128 ou mais recente)
 - **Para testar:** abra `about:debugging#/runtime/this-firefox`, clique em **Carregar extensão temporária…** e escolha o arquivo `manifest.json` da pasta `extensao`. A extensão some quando o Firefox é fechado.
@@ -158,7 +231,8 @@ Se a política da empresa bloquear o modo de desenvolvedor, a TI pode distribuir
 - **Tempo livre logo depois de abrir o painel:** se um técnico terminou um chat antes de o painel abrir, o tempo livre dele pode aparecer maior na primeira vez, porque o Five9 não registra o fim do chat. Daí em diante o Vigía acompanha e o tempo é exato.
 - **Acordos:**
   - As chamadas são o total das campanhas do acordo. O Five9 não informa as chamadas de cada campanha por técnico, nem a lista de chamadas uma a uma.
-  - Sem `colas`, um correio de voz que chegou e foi processado antes de abrir o painel não aparece. A linha vazia diz "ninguno desde las HH:MM".
+  - Sem `colas` e antes da busca de filas, um correio de voz que chegou e foi processado antes de abrir o painel não aparece. A linha vazia diz "ninguno desde las HH:MM".
+  - O histórico por dia e as filas aprendidas ficam no navegador de cada coordenador. Trocar de computador ou limpar os dados do navegador começa do zero.
   - "Devueltos a tiempo" conta só os correios de voz que o painel viu pendentes e depois processados. O Five9 não informa a hora em que um correio de voz foi processado.
   - O "hoje" segue o fuso do Five9 (Madri). As horas na tela seguem o relógio do computador.
   - O Vigía lê os 100 correios de voz mais recentes de cada fila. Numa fila com muito movimento, isso cobre alguns dias, o que basta para o dia de hoje.

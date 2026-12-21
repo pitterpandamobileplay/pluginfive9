@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Vigía Five9",
-  "version": "0.8.0",
-  "description": "Fase 1: avisa al coordinador de técnicos en Listo con canal desconectado, técnicos disponibles, pausas (con sonido, animación y duración de cada pausa) y habilidades inactivas; sigue las llamadas entrantes y los buzones de voz de los acuerdos configurados, con aviso antes del plazo de devolución. Incluye buscador y botón para enviar fallos o sugerencias. No modifica nada en Five9.",
+  "version": "0.9.0",
+  "description": "Avisa al coordinador de técnicos en Listo con canal desconectado, técnicos disponibles, pausas (con límite de tiempo por tipo), habilidades inactivas y colas con llamadas esperando sin técnicos libres; sigue las llamadas entrantes y los buzones de voz de los acuerdos configurados, con historial por día e informe en Excel. Solo mira, salvo la fase 2 opcional (religar canales), que se activa en la configuración y en el panel.",
   "content_scripts": [
     {
       "matches": ["https://*.five9.com/clients/supervisor/*"],

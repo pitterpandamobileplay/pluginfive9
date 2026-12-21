@@ -90,7 +90,7 @@ Também chegam em tempo real em `S.Stats()`, cada item com o `id` da campanha, d
 | Tipo | Itens | Campos úteis |
 |---|---|---|
 | `INBOUND_CAMPAIGN_STATISTICS` | uma por campanha de entrada | `totalCallsCount` (Total de llamadas: recebidas), `handledCallsCount` (gestionadas: por técnicos ou regras do IVR), `abandonedCallsCount`, `connectedCallsCount`, `finishedInIVRSuccessCallsCount`, `rejectedCallsCount` |
-| `ACD_STATUS` | uma por habilidade (fila) | `callsInQueue`, `voicemailsInQueue` (VM en Q), `voicemailsInProgress`, `voicemailsTotal`, `callsHandled`, `agentsLoggedIn` |
+| `ACD_STATUS` | uma por habilidade (fila) | `callsInQueue`, `callbacksInQueue`, `vivrCallsInQueue`, `voicemailsInQueue` (VM en Q), `voicemailsInProgress`, `voicemailsTotal`, `callsHandled`, `longestQueueTime`, `serviceLevel`, `speedOfAnswer`, `agentsLoggedIn`, `agentsActive`, `agentsInQueue`, `agentsOnCall`, `agentsNotReadyForCalls`, `agentsInVoicemailQueue`, contadores `cumulative*` e de abandono. `currentLongestQueueTime` tem unidade incerta e não é usado |
 | `AGENT_STATISTIC` | uma por técnico | `inboundCallsCount`, `processedVoicemailCount`… somando **todas** as campanhas (não dá para separar por campanha) |
 | `OUTBOUND_CAMPAIGN_STATISTICS`, `CAMPAIGN_STATE`, `USER_SESSION`, `STATIONS` | — | não usadas |
 
@@ -99,6 +99,9 @@ Também chegam em tempo real em `S.Stats()`, cada item com o `id` da campanha, d
 - `rollingTimePeriod` = "Período de campaña" (5 min a 3 h, ou 24 h). Pelos números observados, **não** é o período das estatísticas de campanhas de entrada: com "5 min", o total das campanhas ficou próximo do total de chamadas de entrada dos técnicos na hora.
 - `timeZoneID`: fuso do Five9 (ex.: `Europe/Madrid`), usado para o "Día".
 - O filtro é do coordenador e vale para todas as estatísticas da tela dele. O Vigía só lê.
+- **Onde fica na tela:** na barra do alto (`.super-header-command-bar`), ao lado do botão «Nueva vista», há um botão de menu com o título **«Configurar filtros globales»**. Ele tem dois itens: **«Ajustar los filtros...»**, que abre o quadro com o «Intervalo de tiempo», e «Predeterminadas». O rodapé (`.super-statusbar-container`) mostra o filtro atual, por exemplo "Filtros: Predeterminadas · Intervalo de tiempo: Hora · Período de campaña: 5 min".
+
+**Filas sem técnico livre (0.9.0):** `ACD_STATUS.callsInQueue` diz quantas chamadas esperam em cada fila. O Vigía cruza isso com as habilidades **ativas** de cada técnico conectado (`Agents()`, seção 2.2) e com o estado de `AGENT_STATE`. Os campos `agentsInQueue`/`agentsActive` do Five9 não dizem quem está livre por canal, por isso não são usados para o aviso.
 
 **Nomes:** os itens só têm `id`. Os nomes vêm de `GET /supsvcs/rs/svc/orgs/{tenantId}/campaigns` (`id`, `name`, `type` INBOUND/OUTBOUND/AUTODIAL, `state`, `skills`) e `GET …/orgs/{tenantId}/skills` (`id`, `name`). `Skills()` em memória só tem as habilidades do próprio supervisor.
 
@@ -145,7 +148,9 @@ PUT /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}/presence
 - Se o pedido incluir um canal que o técnico não tem, o servidor recusa: "Attempt to set not permitted channels".
 - `notReadyReasonCodeId` não é necessário para pôr em Listo.
 - Canais possíveis: `CALL`, `VOICE_MAIL`, `CHAT`, `EMAIL`, `SOCIAL`, `VIDEO`. Na tela, "Texto" = `CHAT` + `EMAIL`.
-- A própria página tem a função equivalente: `S.Agent(agentId).setPresence(...)`.
+- A própria página tem a função equivalente: `S.Agent(agentId).setPresence(dados, opções)`, que chama `this.performAction("presence", dados, "PUT", …)`. O Vigía (fase 2) envia o mesmo PUT diretamente, com os cabeçalhos da página (`dataAdapter.API.addF9Headers`), para tratar a resposta e registrar o resultado.
+- A resposta de sucesso vem com corpo vazio; o jQuery pode tratá-la como erro de leitura do JSON. Vale o código HTTP (2xx).
+- O Vigía envia os canais que o técnico já tinha em `readyChannels` mais os que faltam, todos dentro de `availableChannels`.
 - Existe uma variante mais nova no serviço `agent-sessions` (`POST …/agents/{id}/session:ready` com `{"channels":[…]}`). **Esta tela não a usa.**
 
 ### 3.3 Habilidades ("Ver/Editar habilidades"): só para referência

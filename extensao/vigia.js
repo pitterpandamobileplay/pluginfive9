@@ -1,21 +1,27 @@
 /*
- * Vigía Five9 — fase 1 (solo lectura). Interfaz siempre en español.
+ * Vigía Five9. Interfaz siempre en español.
  * Roda dentro da página "Supervisor de Escritorio Plus", na sessão do coordenador logado, e avisa:
  *   1. técnicos em Listo com algum canal desligado;
- *   2. técnicos que entram, trocam ou saem de pausa (com som, animação e o tempo de cada pausa);
- *   3. técnicos logados com habilidades inativas;
- *   4. acordos configurados (config.js): chamadas de entrada das campanhas do acordo e os correios de voz
- *      delas, com aviso antes do prazo de retorno.
+ *   2. técnicos que entram, trocam ou saem de pausa (com som, animação e o tempo de cada pausa),
+ *      e pausas que passam do limite de tempo do seu tipo;
+ *   3. filas com chamadas esperando e nenhum técnico livre com essa habilidade;
+ *   4. técnicos logados com habilidades inativas;
+ *   5. acordos configurados (config.js): chamadas de entrada das campanhas do acordo e os correios de voz
+ *      delas, com aviso antes do prazo de retorno, e o histórico de cada dia.
+ * Também gera o informe do dia (CSV para o Excel): pausas, correios de voz, chamadas por dia e canais religados.
  * O painel pode ser minimizado e destacado numa janela própria:
  *   - Chrome, Edge, Opera, Brave: janela flutuante que fica sobre todas as janelas (Document Picture-in-Picture);
  *   - outros navegadores (ex.: Firefox): janela comum separada (pop-up).
- * Nada é alterado no Five9. Chamadas de rede próprias: leitura dos motivos de pausa, das campanhas e das
- * habilidades (GET) e, só com acordos configurados, a lista de correios de voz das filas com correio de voz
- * esperando: o Five9 exige criar uma "vista" de consulta (POST), que é apagada logo depois (DELETE).
+ * Fase 1 (padrão): nada é alterado no Five9. Chamadas de rede próprias: leitura dos motivos de pausa, das
+ * campanhas e das habilidades (GET) e, só com acordos configurados, a lista de correios de voz das filas:
+ * o Five9 exige criar uma "vista" de consulta (POST), que é apagada logo depois (DELETE).
+ * Fase 2 (só com religarCanales: true no config.js E ligada pelo coordenador no painel): religa os canais de
+ * quem está em Listo sem todos os canais do cadastro (PUT …/agents/{id}/presence), como o menu
+ * "Cambiar de estado". Nunca mexe em quem está em pausa, em ligação ou desconectado.
  */
 (function () {
   'use strict';
-  var VERSION = '0.8.0';
+  var VERSION = '0.9.0';
   if (window.__vigiaFive9) {
     if (window.__vigiaFive9.version === VERSION) return;
     if (typeof window.__vigiaFive9.stop === 'function') window.__vigiaFive9.stop();
@@ -35,6 +41,24 @@
     var colas = [].concat(a.colas || []).map(function (s) { return norm(String(s).trim()); }).filter(Boolean);
     return { nombre: String(a.nombre || a.campanas).trim(), pats: pats, colas: colas, avisoMin: Math.min(aviso, limite), limiteMin: limite, campaigns: [], campaignIds: {} };
   }).filter(Boolean);
+  var ACUERDOS_KEY = ACUERDOS.map(function (a) { return a.pats.join('+'); }).join('|');
+
+  // Limite de tempo por tipo de pausa, em minutos, pelo texto contido no nome da pausa (em espanhol ou como
+  // está no Five9). limitesPausa no config.js troca ou acrescenta limites ({ "WC": 10, "Reunión": 60 });
+  // 0 tira o limite daquele tipo.
+  var PAUSE_LIMITS = (function () {
+    var lim = {}, lab = {};
+    var add = function (k, v) { var n = norm(String(k).trim()); if (n) { lim[n] = Math.max(0, +v || 0); lab[n] = String(k).trim(); } };
+    [['WC', 10], ['Baño', 10], ['Descanso', 15], ['Pausa activa', 10], ['Comida', 60]].forEach(function (d) { add(d[0], d[1]); });
+    var c = CONF.limitesPausa;
+    if (c && typeof c === 'object' && !Array.isArray(c)) Object.keys(c).forEach(function (k) { add(k, c[k]); });
+    // o texto mais longo primeiro: "pausa activa" antes de um "pausa" genérico
+    return Object.keys(lim).sort(function (a, b) { return b.length - a.length; }).map(function (k) { return { pat: k, label: lab[k], min: lim[k] }; });
+  })();
+
+  // Fase 2: religar canais. Só existe com religarCanales: true no pacote; mesmo assim começa desligada,
+  // e cada coordenador escolhe no painel: Apagado, Simulación (só mostra o que faria) ou Automático.
+  var RELIGAR = CONF.religarCanales === true;
 
   var CFG = {
     pollMs: 3000,              // intervalo de leitura do estado em memória
@@ -53,12 +77,23 @@
     vmPollMs: 30000,           // releitura das filas com correio de voz esperando
     vmMinGapMs: 10000,         // intervalo mínimo entre leituras quando os contadores mudam
     vmViewLimit: 100,          // correios de voz mais recentes lidos por fila
-    vmWarnColorMin: 5          // a partir daqui o tempo de espera fica amarelo
+    vmWarnColorMin: 5,         // a partir daqui o tempo de espera fica amarelo
+    dayHistoryDays: 90,        // dias guardados no histórico de chamadas e correios de voz dos acordos
+    queueGraceMs: 30000,       // fila com chamada esperando e sem técnico livre: tempo antes de avisar
+    relJitterMs: 20000,        // fase 2: espera aleatória extra, para várias cópias do Vigía não agirem juntas
+    relRetryMs: 2 * 60 * 1000, // fase 2: intervalo mínimo entre duas tentativas no mesmo técnico
+    relMaxTries: 3,            // fase 2: tentativas por técnico dentro de relWindowMs; depois só avisa
+    relWindowMs: 30 * 60 * 1000,
+    relLogMax: 500
   };
   var CH_LABEL = { CALL: 'Voz', VOICE_MAIL: 'Correo de voz', CHAT: 'Chat', EMAIL: 'Correo electrónico' };
   var OFFLINE_STATES = ['LOGGED_OUT', 'UNDEFINED'];
   var LS_UI = 'vigiaFive9.ui.v1';
   var LS_HIST = 'vigiaFive9.hist.';
+  var LS_DIAS = 'vigiaFive9.dias.';       // totais de cada dia dos acordos (sem telefones)
+  var LS_VMQ = 'vigiaFive9.vmColas.';     // filas onde já caíram correios de voz de cada acordo (só os ids)
+  var LS_REL = 'vigiaFive9.religados.';   // fase 2: canais religados no dia
+  var OVER_GROUP = 'Sobre el límite';
   var FLOAT_NAME = 'vigiaFive9';
 
   // Emoji, animação, frase e "confete" por motivo de pausa (comparação pelo nome do motivo).
@@ -121,8 +156,16 @@
     vm: {                   // correios de voz dos acordos, só de hoje
       items: {},            // id -> { ac, number, created, state, userId, skillId, sawOpen, doneAt, warnAviso, warnLimit }
       watch: [], watchKey: null,   // filas onde já apareceu correio de voz de um acordo hoje (só os ids)
-      sig: null, lastPollAt: 0, lastOkAt: 0, polling: false, firstPoll: true, baseline: false, error: null
+      sig: null, lastPollAt: 0, lastOkAt: 0, polling: false, firstPoll: true, baseline: false, error: null,
+      learned: [], learnedKey: null,   // filas aprendidas (de qualquer dia), lidas sempre ao abrir
+      scan: null                       // busca das filas do acordo: { running, done, total, found, at }
     },
+    dias: {}, diasKey: null, diasSig: null,   // histórico por dia dos acordos
+    pauseOverAlerted: {},   // agentId -> pausa (key) que já avisou por passar do limite
+    queues: [],             // filas com chamadas esperando e sem técnico livre (última leitura)
+    queueSince: {},         // skillId -> desde quando está assim
+    queueAlerted: {},       // skillId -> episódio já avisado
+    rel: { log: [], key: null, tries: {}, episode: {}, pending: {}, gaveUp: {}, simKey: {} },
     unloading: false,
     ui: loadJson(LS_UI, {})
   };
@@ -156,6 +199,17 @@
     for (var i = 0; i < PAUSE_STYLES.length; i++) { if (PAUSE_STYLES[i].re.test(reason || '')) return PAUSE_STYLES[i]; }
     return DEFAULT_PAUSE_STYLE;
   }
+  // Limite da pausa em minutos (0 = sem limite), pelo nome em espanhol ou pelo nome original do Five9.
+  function pauseLimit(rid) {
+    var es = norm(reasonName(rid)), orig = norm(mem.reasonOrig[rid] || '');
+    for (var i = 0; i < PAUSE_LIMITS.length; i++) {
+      var p = PAUSE_LIMITS[i];
+      if (es.indexOf(p.pat) >= 0 || (orig && orig.indexOf(p.pat) >= 0)) return p.min;
+    }
+    return 0;
+  }
+  function fmtDate(ts) { return new Date(ts).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+  function fmtTime(ts) { return new Date(ts).toLocaleTimeString('es-ES'); }
 
   // ---------- leitura do Five9 ----------
   function five9() {
@@ -253,7 +307,7 @@
 
       if (ready.length) {
         delete mem.pauseOrigin[id];
-        snap.status[id] = { kind: 'ready', name: name, at: pres.changeTimestamp || now };
+        snap.status[id] = { kind: 'ready', name: name, at: pres.changeTimestamp || now, ready: ready };
         var available = (a.availableChannels || []).filter(function (ch) { return CFG.monitoredChannels.indexOf(ch) >= 0; });
         var missing = available.filter(function (ch) { return ready.indexOf(ch) < 0; });
         snap.status[id].missing = missing;
@@ -321,6 +375,49 @@
     } catch (e) { /* ignore */ }
   }
 
+  // ---------- filas com chamadas esperando e nenhum técnico livre para ligações ----------
+  // Só filas que a equipe deste coordenador atende: algum técnico conectado com a habilidade ativa.
+  // "Livre para ligações": em Listo com o canal Voz, sem ligação nem outra interação em andamento.
+  function checkQueues(f, snap) {
+    var now = snap.at, by = {}, out = [];
+    Object.keys(snap.status).forEach(function (id) {
+      var st = snap.status[id];
+      if (st.kind === 'off') return;
+      ((snap.cfg[id] || {}).skills || []).forEach(function (s) {
+        if (!s || s.active === false) return;
+        var k = String(s.id), b = by[k] || (by[k] = { name: s.name || k, logged: 0, free: 0, pause: 0, busy: 0, noVoice: 0 });
+        b.logged++;
+        if (st.kind === 'pause') b.pause++;
+        else if (st.busy) b.busy++;
+        else if ((st.ready || []).indexOf('CALL') < 0) b.noVoice++;
+        else b.free++;
+      });
+    });
+    statValues(f, 'ACD_STATUS').forEach(function (v) {
+      var sid = String(v.id), b = by[sid], calls = +v.callsInQueue || 0;
+      if (!b || !calls || b.free) { delete mem.queueSince[sid]; delete mem.queueAlerted[sid]; return; }
+      var since = mem.queueSince[sid] || (mem.queueSince[sid] = now);
+      if (now - since < CFG.queueGraceMs) return;
+      var q = { id: sid, name: mem.catalog.skills[sid] || b.name, calls: calls, callbacks: +v.callbacksInQueue || 0, since: since, b: b };
+      out.push(q);
+      if (mem.queueAlerted[sid] === since || !mem.baseline) return;
+      mem.queueAlerted[sid] = since;
+      toast('cola', '📞 ' + q.name + ': ' + calls + (calls === 1 ? ' llamada esperando' : ' llamadas esperando') + ' y ningún técnico libre (' + queueTeam(b) + ')');
+      burst('📞', q.name + ' · ' + calls + ' en espera', ['📞', '⏳']);
+      ticker('📞 ' + q.name + ' · ' + calls + ' en espera');
+      playSound('queue');
+    });
+    mem.queues = out.sort(function (a, b) { return a.since - b.since; });
+  }
+
+  function queueTeam(b) {
+    var parts = [];
+    if (b.busy) parts.push(b.busy + ' atendiendo');
+    if (b.pause) parts.push(b.pause + ' en pausa');
+    if (b.noVoice) parts.push(b.noVoice + ' sin el canal Voz');
+    return b.logged + (b.logged === 1 ? ' conectado con la habilidad' : ' conectados con la habilidad') + (parts.length ? ': ' + parts.join(', ') : '');
+  }
+
   function addHistory(entry) {
     mem.history.push(entry);
     if (mem.history.length > CFG.historyMax) mem.history.splice(0, mem.history.length - CFG.historyMax);
@@ -330,6 +427,26 @@
   function nextLabel(h) {
     if (h.nk === 'pause') return reasonName(h.nrid);
     return h.nk === 'ready' ? 'Listo' : 'Desconectado';
+  }
+
+  // ---------- pausas acima do limite do seu tipo ----------
+  // Avisa uma vez por pausa, quando ela passa do limite. Pausas que já passavam do limite quando o
+  // painel abriu ficam vermelhas na lista, sem aviso.
+  function checkPauseLimits(snap) {
+    var now = snap.at;
+    snap.pauses.forEach(function (p) {
+      var lim = pauseLimit(p.rid);
+      p.limit = lim;
+      p.over = !!lim && now - p.since >= lim * 60000;
+      if (!p.over || mem.pauseOverAlerted[p.id] === p.key) return;
+      mem.pauseOverAlerted[p.id] = p.key;
+      if (!mem.baseline) return;
+      var reason = reasonName(p.rid), st = pauseStyle(reason), mins = Math.floor((now - p.since) / 60000);
+      toast('pausalarga', '⏱️ ' + p.name + ' lleva ' + mins + ' min en ' + reason + ' (límite: ' + lim + ' min)');
+      burst('⏱️', p.name + ' · ' + mins + ' min en ' + reason, ['⏱️', st.emoji]);
+      ticker('⏱️ ' + p.name + ' · ' + mins + ' min en ' + reason);
+      playSound('long');
+    });
   }
 
   // ---------- acordos: chamadas de entrada e correios de voz das campanhas configuradas ----------
@@ -438,7 +555,7 @@
   }
 
   // Requisição com os mesmos cabeçalhos que a página usa (dataAdapter do Five9).
-  function vmAjax(type, url, data) {
+  function apiAjax(type, url, data) {
     var defs = window.require && window.require.s && window.require.s.contexts._.defined;
     var api = defs && defs.dataAdapter && defs.dataAdapter.API;
     var jq = window.jQuery || window.$;
@@ -447,7 +564,8 @@
     if (data) { o.dataType = 'json'; o.contentType = 'application/json; charset=utf-8'; o.data = JSON.stringify(data); }
     api.addF9Headers(o, type, url);
     return new Promise(function (res, rej) {
-      jq.ajax(o).done(res).fail(function (x) { rej(new Error(type + ' HTTP ' + (x && x.status))); });
+      // 2xx com corpo vazio (ex.: PUT) chega como falha de leitura do JSON: é sucesso
+      jq.ajax(o).done(res).fail(function (x) { if (x && x.status >= 200 && x.status < 300) res(null); else rej(new Error(type + ' HTTP ' + (x && x.status))); });
     });
   }
 
@@ -455,16 +573,18 @@
   // lê a primeira página (os mais recentes) e apaga a vista. Nenhum correio de voz é alterado.
   function readSkillVoicemails(C, skillId) {
     var base = window.Five9.Properties.getHost() + '/supervisors/' + C.SupervisorId + '/skills/' + skillId + '/voicemail_views';
-    return vmAjax('POST', base, { limit: CFG.vmViewLimit, sortField: 'CREATED', ascending: false, states: ['QUEUED', 'ACCEPTED', 'PROCESSED', 'DELETED'] })
+    return apiAjax('POST', base, { limit: CFG.vmViewLimit, sortField: 'CREATED', ascending: false, states: ['QUEUED', 'ACCEPTED', 'PROCESSED', 'DELETED'] })
       .then(function (view) {
-        if (view && view.id) vmAjax('DELETE', base + '/' + view.id).catch(function () { /* a vista expira sozinha */ });
+        if (view && view.id) apiAjax('DELETE', base + '/' + view.id).catch(function () { /* a vista expira sozinha */ });
         return (view && view.records) || [];
       });
   }
 
   function ensureVmDay(C) {
     // por coordenador, dia e configuração dos acordos (outra configuração não herda as filas)
-    var vm = mem.vm, key = LS_VM + C.SupervisorId + '.' + dayStart() + '.' + ACUERDOS.map(function (a) { return a.pats.join('+'); }).join('|');
+    var vm = mem.vm, key = LS_VM + C.SupervisorId + '.' + dayStart() + '.' + ACUERDOS_KEY;
+    var lk = LS_VMQ + C.SupervisorId + '.' + ACUERDOS_KEY;   // filas aprendidas: valem para todos os dias
+    if (vm.learnedKey !== lk) { vm.learnedKey = lk; vm.learned = loadJson(lk, []); }
     if (vm.watchKey === key) return;
     vm.watchKey = key;
     vm.watch = loadJson(key, []);
@@ -505,10 +625,10 @@
     vm.lastPollAt = now;
     var skills = Object.keys(pending);
     open.forEach(function (it) { if (skills.indexOf(it.skillId) < 0) skills.push(it.skillId); });
-    if (vm.firstPoll) {   // reconstrói o dia ao abrir: filas configuradas e filas onde já houve correio de voz do acordo hoje
+    if (vm.firstPoll) {   // reconstrói o dia ao abrir: filas configuradas, aprendidas e onde já houve correio de voz do acordo hoje
       if (!vm.since) vm.since = now;
-      vm.fullDay = !!(mem.catalog.fixedSkills || []).length;
-      (mem.catalog.fixedSkills || []).concat(vm.watch).forEach(function (s) { if (skills.indexOf(s) < 0) skills.push(s); });
+      vm.fullDay = !!((mem.catalog.fixedSkills || []).length || vm.learned.length);
+      (mem.catalog.fixedSkills || []).concat(vm.learned, vm.watch).forEach(function (s) { if (skills.indexOf(s) < 0) skills.push(s); });
     }
     if (!skills.length) { vm.firstPoll = false; vm.baseline = true; vm.lastOkAt = now; vm.error = null; return; }
     vm.polling = true;
@@ -544,6 +664,7 @@
         if (!it) {
           it = vm.items[id] = { id: id, ac: ac, number: String(r.number || ''), created: r.created, skillId: sid, state: null, sawOpen: false };
           if (vm.watch.indexOf(sid) < 0) { vm.watch.push(sid); saveJson(vm.watchKey, vm.watch); }
+          learnQueue(sid);
           if (vm.baseline && VM_OPEN[r.state]) vmEvent('new', it);
         }
         var prev = it.state;
@@ -559,6 +680,114 @@
         if (it.skillId === sid && VM_OPEN[it.state] && !listed[id] && !it.demo) { it.state = 'MOVED'; it.doneAt = now; }
       });
     });
+  }
+
+  // Fila onde caiu correio de voz de um acordo: fica guardada (só o id) e passa a ser lida sempre ao abrir.
+  function learnQueue(sid) {
+    var vm = mem.vm;
+    if (!vm.learnedKey || sid === 'demo' || vm.learned.indexOf(sid) >= 0) return;
+    vm.learned.push(sid);
+    saveJson(vm.learnedKey, vm.learned);
+  }
+
+  // Busca, uma vez, em quais filas caem os correios de voz dos acordos: lê os últimos correios de voz de cada
+  // fila com estatística (ACD_STATUS), uma de cada vez, e guarda as filas que têm algum do acordo.
+  function scanQueues() {
+    var vm = mem.vm, f = five9();
+    if (!ACUERDOS.length) return 'no hay acuerdos configurados';
+    if (!f || !mem.catalog.ready) return 'esperando los datos de Five9';
+    if (vm.scan && vm.scan.running) return 'ya se está buscando';
+    ensureVmDay(f.C);
+    var ids = statValues(f, 'ACD_STATUS').map(function (v) { return String(v.id); });
+    var scan = vm.scan = { running: true, done: 0, total: ids.length, found: {}, errors: 0, at: Date.now() };
+    var lists = {}, chain = Promise.resolve();
+    ids.forEach(function (sid) {
+      chain = chain.then(function () {
+        if (stopped) return null;
+        return readSkillVoicemails(f.C, sid).then(function (recs) {
+          var n = recs.filter(function (r) { return acuerdoOfCampaign(r.campaignId) >= 0; }).length;
+          if (n) { scan.found[sid] = n; lists[sid] = recs; }
+        }, function () { scan.errors++; }).then(function () { scan.done++; if (scan.done % 10 === 0) safeTick(); });
+      });
+    });
+    chain.then(function () {
+      scan.running = false; scan.at = Date.now();
+      if (stopped) return;
+      var sids = Object.keys(scan.found);
+      sids.forEach(learnQueue);
+      mergeVoicemails(lists);   // os de hoje entram na lista
+      if (sids.length) vm.fullDay = true;
+      var nombres = ACUERDOS.map(function (a) { return a.nombre; }).join(', ');
+      toast('vm', sids.length
+        ? '🔎 Colas con buzones de voz de ' + nombres + ': ' + sids.map(skillName).join(', ') + '. Se revisarán siempre al abrir el panel.'
+        : '🔎 Ninguna cola tiene buzones de voz recientes de ' + nombres + '. El panel aprenderá la cola cuando llegue el primero.');
+      safeTick();
+    });
+    safeTick();
+    return 'buscando en ' + ids.length + ' colas';
+  }
+
+  // ---------- histórico por dia dos acordos (totais, sem telefones) ----------
+  // Data no fuso do Five9 (AAAA-MM-DD), a mesma do "Día" das estatísticas.
+  function fiveDate(ts) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: mem.tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ts));
+    } catch (e) {
+      var d = new Date(ts);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+  }
+  function fmtDay(d) { var p = String(d).split('-'); return p[2] + '/' + p[1]; }
+
+  function vmDayStats() {
+    var vm = mem.vm, start = dayStart();
+    var per = ACUERDOS.map(function () { return { buzones: 0, pendientes: 0, medidos: 0, aTiempo: 0, minutos: 0 }; });
+    Object.keys(vm.items).forEach(function (id) {
+      var it = vm.items[id], s = per[it.ac];
+      if (!s || it.demo || !(it.created >= start)) return;
+      s.buzones++;
+      if (VM_OPEN[it.state]) s.pendientes++;
+      if (it.state === 'PROCESSED' && it.sawOpen && it.doneAt) {
+        var mins = (it.doneAt - it.created) / 60000;
+        s.medidos++; s.minutos += mins;
+        if (mins <= ACUERDOS[it.ac].limiteMin) s.aTiempo++;
+      }
+    });
+    return per;
+  }
+
+  // Guarda os totais de hoje. As chamadas só valem com o filtro em «Día» (senão não são do dia todo).
+  // Depois de recarregar, os correios de voz medidos podem ser menos: fica o maior número do dia.
+  function recordDays(C) {
+    var key = LS_DIAS + C.SupervisorId + '.' + ACUERDOS_KEY;
+    if (mem.diasKey !== key) { mem.diasKey = key; mem.dias = loadJson(key, {}); mem.diasSig = null; }
+    if (!mem.catalog.ready || mem.vm.firstPoll) return;
+    var d = fiveDate(Date.now()), prev = mem.dias[d] || [], vmS = vmDayStats();
+    var rec = ACUERDOS.map(function (ac, i) {
+      var a = mem.acuerdos[i], old = prev[i] || {}, s = vmS[i];
+      var calls = old.llamadas || null;
+      if (a && a.range === 'CURRENT_DAY' && a.calls.n) calls = { total: a.calls.total, handled: a.calls.handled, abandoned: a.calls.abandoned };
+      var keepOld = (old.medidos || 0) > s.medidos;
+      return {
+        nombre: ac.nombre, llamadas: calls,
+        buzones: Math.max(old.buzones || 0, s.buzones), pendientes: s.pendientes,
+        medidos: keepOld ? old.medidos : s.medidos, aTiempo: keepOld ? old.aTiempo : s.aTiempo,
+        minutos: Math.round((keepOld ? old.minutos : s.minutos) * 10) / 10
+      };
+    });
+    var sig = d + JSON.stringify(rec);
+    if (sig === mem.diasSig) return;
+    mem.diasSig = sig;
+    mem.dias[d] = rec;
+    var cutoff = fiveDate(Date.now() - CFG.dayHistoryDays * 86400000);
+    Object.keys(mem.dias).forEach(function (k) { if (k < cutoff) delete mem.dias[k]; });
+    saveJson(key, mem.dias);
+  }
+
+  function daySummary(r) {
+    if (!r) return 'sin datos';
+    return (r.llamadas ? r.llamadas.total + ' recibidas' : 'llamadas sin datos') + ' · ' + r.buzones + ' buzón' + (r.buzones === 1 ? '' : 'es') + ' de voz' +
+      (r.medidos ? ' (' + r.aTiempo + ' de ' + r.medidos + ' a tiempo)' : '');
   }
 
   // Prazo de retorno: aviso em avisoMin e alerta em limiteMin, uma vez por correio de voz (por carga da página).
@@ -625,8 +854,18 @@
       if (i === 0 && a.range && a.range !== 'CURRENT_DAY') {
         rows.push({
           key: 'a|range', emoji: 'ℹ️', name: '', cls: 'hint',
-          detail: 'Para ver el día completo, en Five9 elige Filtros → Intervalo de tiempo → «Día».',
-          tip: 'El filtro está en «' + per + '». Cambiarlo afecta también a las demás estadísticas de tu pantalla de Five9.'
+          detail: 'Para ver el día completo: en Five9, botón «Configurar filtros globales» (al lado de «Nueva vista») → «Ajustar los filtros...» → Intervalo de tiempo: «Día».',
+          tip: 'El filtro está en «' + per + '». Cambiarlo afecta también a las demás estadísticas de tu pantalla de Five9.\nSolo con «Día» el panel guarda las llamadas de cada día.'
+        });
+      }
+      // dias anteriores guardados neste computador
+      var hoyD = fiveDate(now), days = Object.keys(mem.dias).filter(function (k) { return k < hoyD && mem.dias[k][i]; }).sort().reverse();
+      if (days.length) {
+        rows.push({
+          key: 'a|' + i + '|dias', emoji: '📅', name: pre + 'Días anteriores', cls: 'wrap',
+          detail: fmtDay(days[0]) + ': ' + daySummary(mem.dias[days[0]][i]),
+          tip: days.slice(0, 7).map(function (k) { return fmtDay(k) + ': ' + daySummary(mem.dias[k][i]); }).join('\n') +
+            '\n\nLas llamadas solo se guardan con el filtro en «Día». Todos los días: 📊 Informe del día.'
         });
       }
     });
@@ -634,24 +873,41 @@
     var open = items.filter(function (it) { return VM_OPEN[it.state]; }).sort(function (a, b) { return a.created - b.created; });
     var done = items.filter(function (it) { return !VM_OPEN[it.state]; }).sort(function (a, b) { return b.created - a.created; });
     var checked = vm.lastOkAt ? 'revisado a las ' + new Date(vm.lastOkAt).toLocaleTimeString('es-ES') : '';
+    var known = (mem.catalog.fixedSkills || []).concat(vm.learned).filter(function (s, k, arr) { return arr.indexOf(s) === k; });
+    var colasTip = known.length ? '\nColas del acuerdo: ' + known.map(skillName).join(', ') : '';
     if (!items.length) {
-      // Sem filas configuradas, só se sabe o que chegou desde que o painel abriu (ou de filas já vistas hoje).
+      // Sem filas conhecidas, só se sabe o que chegou desde que o painel abriu (ou de filas já vistas hoje).
       var none = vm.fullDay || vm.watch.length ? 'ninguno hoy' : 'ninguno desde las ' + fmtClock(vm.since || now);
       rows.push({
         key: 'v|none', emoji: '📭', name: 'Buzones de voz',
         detail: vm.error ? 'no se pudieron leer (' + vm.error + ')' : (vm.firstPoll ? 'revisando…' : none),
         tip: checked + (checked ? '. ' : '') + 'Se revisan las colas con buzones de voz esperando' +
-          (vm.fullDay ? ' y las colas configuradas del acuerdo.' : '. Los que llegaron y se procesaron antes de abrir el panel no aparecen.')
+          (vm.fullDay ? ' y las colas del acuerdo.' : '. Los que llegaron y se procesaron antes de abrir el panel no aparecen.') + colasTip
       });
-      return rows;
+    } else {
+      var inTime = done.filter(function (it) { return it.state === 'PROCESSED' && it.sawOpen && it.doneAt && it.doneAt - it.created <= (ACUERDOS[it.ac] || {}).limiteMin * 60000; }).length;
+      var measured = done.filter(function (it) { return it.state === 'PROCESSED' && it.sawOpen && it.doneAt; }).length;
+      rows.push({
+        key: 'v|sum', emoji: '📼', name: 'Buzones de voz hoy: ' + items.length,
+        detail: open.length + ' pendiente' + (open.length === 1 ? '' : 's') + (measured ? ' · ' + inTime + ' de ' + measured + ' devueltos a tiempo' : ''),
+        tip: checked + (vm.error ? '\nÚltimo error: ' + vm.error : '') + '\n«A tiempo»: procesados dentro del plazo, medidos mientras el panel estaba abierto.' + colasTip
+      });
     }
-    var inTime = done.filter(function (it) { return it.state === 'PROCESSED' && it.sawOpen && it.doneAt && it.doneAt - it.created <= (ACUERDOS[it.ac] || {}).limiteMin * 60000; }).length;
-    var measured = done.filter(function (it) { return it.state === 'PROCESSED' && it.sawOpen && it.doneAt; }).length;
-    rows.push({
-      key: 'v|sum', emoji: '📼', name: 'Buzones de voz hoy: ' + items.length,
-      detail: open.length + ' pendiente' + (open.length === 1 ? '' : 's') + (measured ? ' · ' + inTime + ' de ' + measured + ' devueltos a tiempo' : ''),
-      tip: checked + (vm.error ? '\nÚltimo error: ' + vm.error : '') + '\n«A tiempo»: procesados dentro del plazo, medidos mientras el panel estaba abierto.'
-    });
+    // Filas dos correios de voz ainda desconhecidas: o coordenador pode mandar procurar (uma vez).
+    var sc = vm.scan;
+    if (sc && sc.running) {
+      rows.push({ key: 'v|scan', emoji: '🔎', name: '', cls: 'hint', detail: 'Buscando las colas de los buzones de voz del acuerdo… ' + sc.done + ' de ' + sc.total });
+    } else if (!known.length && !vm.firstPoll) {
+      rows.push({
+        key: 'v|scan', emoji: '🔎', name: '', cls: 'hint action',
+        detail: sc ? 'Ninguna cola con buzones de voz recientes del acuerdo (buscado a las ' + fmtClock(sc.at) + '). Pulsa para buscar otra vez.'
+          : 'Aún no se sabe en qué colas caen los buzones de voz del acuerdo. Pulsa aquí para buscarlas (1–2 min).',
+        tip: 'Revisa una vez los últimos ' + CFG.vmViewLimit + ' buzones de voz de cada cola. Las colas encontradas se revisan siempre al abrir el panel, ' +
+          'así aparecen también los buzones de voz que llegaron antes. No cambia nada en Five9.',
+        onClick: scanQueues
+      });
+    }
+    if (!items.length) return rows;
     open.concat(done).forEach(function (it) {
       var ac = ACUERDOS[it.ac] || { avisoMin: 8, limiteMin: 10, nombre: '' };
       var isOpen = !!VM_OPEN[it.state], age = now - it.created, who = vmWho(it);
@@ -668,6 +924,132 @@
       });
     });
     return rows;
+  }
+
+  // ---------- fase 2: religar canais (opcional) ----------
+  // Só com religarCanales: true no pacote. Cada coordenador escolhe no painel: Apagado (padrão),
+  // Simulación (mostra o que faria, sem enviar nada) ou Automático.
+  function relMode() { return RELIGAR && (mem.ui.religar === 'auto' || mem.ui.religar === 'sim') ? mem.ui.religar : 'off'; }
+
+  function ensureRelLog(C) {
+    var key = LS_REL + C.SupervisorId + '.' + today();
+    if (mem.rel.key === key) return;
+    mem.rel.key = key;
+    mem.rel.log = loadJson(key, []);
+    try {   // apaga os registros de dias anteriores
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf(LS_REL) === 0 && k !== key) localStorage.removeItem(k); });
+    } catch (e) { /* ignore */ }
+  }
+
+  function addRelLog(entry) {
+    var rel = mem.rel;
+    rel.log.push(entry);
+    if (rel.log.length > CFG.relLogMax) rel.log.splice(0, rel.log.length - CFG.relLogMax);
+    if (rel.key) saveJson(rel.key, rel.log);
+  }
+
+  // Para cada técnico em Listo sem todos os canais do cadastro (passada a tolerância de 15 s):
+  //   - espera mais um tempo aleatório (até 20 s): com vários coordenadores, normalmente só um age;
+  //   - não age em ligação ou ACW (espera terminar), em pausa nem desconectado;
+  //   - no máximo 3 tentativas em 30 min por técnico, com 2 min entre elas; depois só avisa.
+  function religar(f, snap) {
+    if (!RELIGAR) return;
+    var mode = relMode(), rel = mem.rel, now = snap.at, current = {};
+    ensureRelLog(f.C);
+    snap.channels.forEach(function (c) { current[c.id] = true; });
+    Object.keys(rel.episode).forEach(function (id) { if (!current[id]) delete rel.episode[id]; });   // canais completos: fim do episódio
+    if (mode === 'off' || !mem.baseline) return;
+    snap.channels.forEach(function (c) {
+      if (c.onCall || rel.pending[c.id]) return;
+      var ep = rel.episode[c.id];
+      if (!ep || ep.key !== c.key) ep = rel.episode[c.id] = { key: c.key, at: now + Math.random() * CFG.relJitterMs };
+      if (now < ep.at) return;
+      if (mode === 'sim') {   // uma vez por episódio
+        var sk = c.key + '|' + c.since;
+        if (rel.simKey[c.id] === sk) return;
+        rel.simKey[c.id] = sk;
+        // depois de recarregar a página o episódio parece novo: não repete a mesma simulação dentro de 30 min
+        var miss = c.missing.slice().sort().join(',');
+        for (var i = rel.log.length - 1; i >= 0; i--) {
+          var e = rel.log[i];
+          if (e.id !== c.id) continue;
+          if (e.result === 'sim' && now - e.at < CFG.relWindowMs && (e.channels || []).slice().sort().join(',') === miss) return;
+          break;
+        }
+        addRelLog({ at: now, id: c.id, name: c.name, channels: c.missing, result: 'sim' });   // só no registro: o aviso do canal já saiu
+        return;
+      }
+      var tries = rel.tries[c.id] = (rel.tries[c.id] || []).filter(function (t) { return now - t < CFG.relWindowMs; });
+      if (tries.length && now - tries[tries.length - 1] < CFG.relRetryMs) return;
+      if (tries.length >= CFG.relMaxTries) {
+        if (!rel.gaveUp[c.id]) {
+          rel.gaveUp[c.id] = true;
+          addRelLog({ at: now, id: c.id, name: c.name, channels: c.missing, result: 'stop' });
+          toast('canal', '✋ ' + c.name + ' vuelve a quitar canales: ' + CFG.relMaxTries + ' intentos en ' + (CFG.relWindowMs / 60000) +
+            ' min. El Vigía deja de religarlo durante un rato: habla con el técnico.');
+          playSound('chime');
+        }
+        return;
+      }
+      delete rel.gaveUp[c.id];
+      if (sendPresence(f, c)) tries.push(now);
+    });
+  }
+
+  // Confere de novo com o estado mais recente da página e envia o mesmo pedido do menu "Cambiar de estado":
+  // os canais em Listo + os que faltam, só entre os do cadastro do técnico (availableChannels).
+  function sendPresence(f, c) {
+    var rel = mem.rel, v = null, vals = f.agentState.get('values') || [];
+    for (var i = 0; i < vals.length; i++) { if (String(vals[i].id) === c.id) { v = vals[i]; break; } }
+    var a = (mem.lastSnap && mem.lastSnap.cfg[c.id]) || {};
+    var ready = (((v && v.presence) || {}).currentState || {}).readyChannels || [];
+    ready = ready.map(String);
+    if (!v || !v.state || OFFLINE_STATES.indexOf(v.state) >= 0 || !ready.length || v.state === 'ON_CALL' || v.state === 'ACW') return false;
+    var allowed = (a.availableChannels || []).map(String);
+    var missing = allowed.filter(function (ch) { return CFG.monitoredChannels.indexOf(ch) >= 0 && ready.indexOf(ch) < 0; });
+    if (!missing.length) return false;
+    var target = ready.filter(function (ch) { return allowed.indexOf(ch) >= 0; }).concat(missing);
+    var entry = { at: Date.now(), id: c.id, name: c.name, channels: missing };
+    var url = window.Five9.Properties.getHost() + '/supervisors/' + f.C.SupervisorId + '/agents/' + encodeURIComponent(c.id) + '/presence';
+    rel.pending[c.id] = true;
+    apiAjax('PUT', url, { readyChannels: target }).then(function () {
+      entry.result = 'ok';
+      toast('religa', '🔁 Canales religados: ' + c.name + ' (' + missing.map(label).join(', ') + ')');
+      ticker('🔁 ' + c.name);
+    }, function (e) {
+      entry.result = 'error'; entry.error = String((e && e.message) || e);
+      toast('canal', '⚠️ No se pudieron religar los canales de ' + c.name + ': ' + entry.error);
+    }).then(function () {
+      delete rel.pending[c.id];
+      addRelLog(entry);
+      if (!stopped) safeTick();
+    });
+    return true;
+  }
+
+  // Texto da situação da fase 2 para a linha do técnico na seção de canais
+  function relNote(c, now) {
+    var mode = relMode(), rel = mem.rel;
+    if (mode === 'off') return '';
+    if (rel.pending[c.id]) return ' · religando…';
+    if (rel.gaveUp[c.id]) return ' · sin religar: vuelve a quitarlos';
+    if (c.onCall) return ' · se religará al terminar';
+    if (mode === 'sim') return rel.simKey[c.id] === c.key + '|' + c.since ? ' · simulación: se religaría' : '';
+    var ep = rel.episode[c.id];
+    if (ep && ep.key === c.key && now < ep.at) return ' · se religará en ' + Math.ceil((ep.at - now) / 1000) + ' s';
+    return '';
+  }
+
+  var REL_RESULT = { ok: ['🔁', 'religados'], sim: ['🧪', 'simulación: se religarían'], error: ['⚠️', 'error'], stop: ['✋', 'dejó de intentar: vuelve a quitarlos'] };
+  function relRows() {
+    return mem.rel.log.slice().reverse().map(function (r, i) {
+      var res = REL_RESULT[r.result] || ['•', r.result];
+      return {
+        id: r.id, key: 'r|' + r.at + '|' + r.id + '|' + i, emoji: res[0], name: r.name,
+        detail: (r.channels || []).map(label).join(', ') + ' · ' + res[1] + (r.error ? ' (' + r.error + ')' : ''),
+        time: fmtClock(r.at), tip: fmtTime(r.at)
+      };
+    });
   }
 
   // ---------- avisos (só em mudanças, depois da primeira leitura) ----------
@@ -773,6 +1155,11 @@
       tone(t + 0.32, 1175, 1175, 0.22, 0.32);
     } else if (type === 'urgent') { // prazo do correio de voz: quatro bipes agudos
       for (var i = 0; i < 4; i++) tone(t + i * 0.18, 1320, 1320, 0.1, 0.32);
+    } else if (type === 'long') {   // pausa acima do limite: "tic… tac" grave
+      tone(t, 520, 520, 0.22, 0.32);
+      tone(t + 0.32, 390, 390, 0.34, 0.32);
+    } else if (type === 'queue') {  // fila sem técnico livre: três tons iguais
+      for (var j = 0; j < 3; j++) tone(t + j * 0.22, 740, 740, 0.14, 0.3);
     } else {                        // aviso padrão: dois tons
       tone(t, 880, 880, 0.18, 0.3);
       tone(t + 0.2, 660, 660, 0.18, 0.3);
@@ -868,7 +1255,7 @@
     '.panel.min.ticking .title{display:none}',
     '@keyframes flash{50%{opacity:.25}}',
     '.pill{flex-shrink:0;min-width:22px;padding:1px 7px;border-radius:10px;text-align:center;font-weight:600}',
-    '.p-canal{background:#e5534b;color:#fff}.p-libre{background:#2ea043;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidad{background:#6e7bf2;color:#fff}.p-historial{background:#3d4b5c;color:#e6edf3}.p-acuerdo{background:#1f9fb4;color:#fff}',
+    '.p-canal{background:#e5534b;color:#fff}.p-libre{background:#2ea043;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidad{background:#6e7bf2;color:#fff}.p-historial{background:#3d4b5c;color:#e6edf3}.p-acuerdo{background:#1f9fb4;color:#fff}.p-cola{background:#db6d28;color:#fff}.p-religado{background:#2ea043;color:#fff}',
     '.zero{background:#2f3d4c;color:#8fa3b8}',
     '.pill.hide{display:none}',
     '.hbtn{flex-shrink:0;cursor:pointer;padding:2px 3px;font-size:14px;line-height:1;color:#c9d6e3;opacity:.85;border-radius:4px}',
@@ -898,6 +1285,16 @@
     '.row.vm-done{opacity:.7}',
     '.row.hint{cursor:default;border-left-color:transparent}.row.hint .d{white-space:normal;color:#8fa3b8;font-size:11px}',
     '.row.wrap .d{white-space:normal}',
+    '.row.action{cursor:pointer}.row.action .d{color:#58a6ff}.row.action:hover .d{text-decoration:underline}',
+    '.r-cola{border-left-color:#db6d28}.r-religado{border-left-color:#2ea043}',
+    '.row.over{border-left-color:#e5534b;background:rgba(229,83,75,.12)}.row.over .t{color:#ff7b72;font-weight:700}',
+    '.row.h-over .t{color:#ff7b72;font-weight:600}',
+    '.relbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 10px 6px 24px}',
+    '.relbar .rhint{flex-basis:100%;color:#8fa3b8;font-size:11px;line-height:1.35;margin-top:2px}',
+    '.chip.on.rel-off{background:#3d4b5c;border-color:#3d4b5c;color:#e6edf3}',
+    '.chip.on.rel-sim{background:#1f6feb;border-color:#1f6feb;color:#fff}',
+    '.chip.on.rel-auto{background:#2ea043;border-color:#2ea043;color:#fff}',
+    '.chip.confirm{background:#2ea043;border-color:#2ea043;color:#fff;font-weight:600}',
     '.search{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;padding:6px 10px;background:#16202b;border-bottom:1px solid #2f3d4c}',
     '.search input{flex:1;min-width:0;background:#1f2b38;color:#e6edf3;border:1px solid #2f3d4c;border-radius:4px;padding:5px 8px;font-size:12px;outline:none}',
     '.search input:focus{border-color:#1f6feb}',
@@ -982,21 +1379,28 @@
     '.toast{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;background:#1f2b38;color:#e6edf3;border:1px solid #2f3d4c;border-left-width:4px;border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.4);font-size:12px}',
     '.toast .x{margin-left:auto;cursor:pointer;color:#8fa3b8}',
     '.t-canal{border-left-color:#e5534b}.t-pausa{border-left-color:#d29922}.t-habilidad{border-left-color:#6e7bf2}.t-info{border-left-color:#8fa3b8}',
-    '.t-vm{border-left-color:#1f9fb4}.t-vmwarn{border-left-color:#d29922;background:#3a2f12}.t-vmlate{border-left-color:#e5534b;background:#3a1d1d}'
+    '.t-vm{border-left-color:#1f9fb4}.t-vmwarn{border-left-color:#d29922;background:#3a2f12}.t-vmlate{border-left-color:#e5534b;background:#3a1d1d}',
+    '.t-pausalarga{border-left-color:#e5534b;background:#3a1d1d}.t-cola{border-left-color:#db6d28;background:#3a2a12}.t-religa{border-left-color:#2ea043}',
+    '.rep .sum{margin:0;max-height:240px;white-space:pre-wrap;word-break:break-word;background:#16202b;border:1px solid #2f3d4c;border-radius:6px;padding:8px;color:#c9d6e3;font-size:11.5px;line-height:1.45}',
+    '.rep .dl{display:flex;flex-direction:column;gap:6px}',
+    '.rep .dl button{text-align:left}'
   ].join('\n');
 
   // filter: 'chips' = um botão por grupo (poucos grupos); 'select' = lista suspensa (muitos grupos, nomes longos)
+  // hideZero: a pílula do cabeçalho só aparece quando há algo
   var SECTIONS = [
+    { kind: 'cola', title: 'Llamadas en cola sin técnicos libres', pill: true, hideZero: true, pillTitle: 'Colas con llamadas esperando y ningún técnico libre' },
     { kind: 'canal', title: 'En Listo con canal desconectado', pill: true },
     { kind: 'libre', title: 'Listos y disponibles', pill: true },
     { kind: 'pausa', title: 'En pausa', pill: true, filter: 'chips' },
     { kind: 'historial', title: 'Pausas finalizadas hoy', pill: false },
     { kind: 'habilidad', title: 'Con habilidades inactivas', pill: true, filter: 'select' }
   ];
+  if (RELIGAR) SECTIONS.push({ kind: 'religado', title: 'Canales religados hoy (fase 2)', pill: false });
   // Acordos configurados: seção no topo, com a pílula dos correios de voz pendentes (só aparece quando há).
   if (ACUERDOS.length) {
     SECTIONS.unshift({
-      kind: 'acuerdo', pill: true,
+      kind: 'acuerdo', pill: true, hideZero: true,
       title: 'Acuerdo ' + ACUERDOS.map(function (a) { return a.nombre; }).join(', ') + ': llamadas y buzones de voz',
       pillTitle: 'Buzones de voz pendientes · acuerdo ' + ACUERDOS.map(function (a) { return a.nombre; }).join(', ')
     });
@@ -1080,12 +1484,17 @@
         els.filters[s.kind] = { bar: el('div', 'filters none'), mode: s.filter, sig: null };
         els.body.appendChild(els.filters[s.kind].bar);
       }
+      if (s.kind === 'religado') { els.relBar = el('div', 'relbar'); els.body.appendChild(els.relBar); updateRelBar(); }
       els.body.appendChild(list);
       applySection(s.kind);
     });
     els.foot = el('div', 'foot');
     els.footText = el('span');
     els.foot.appendChild(els.footText);
+    var repLink = el('span', 'flink', '📊 Informe del día (Excel)');
+    repLink.title = 'Resumen del día y descarga de pausas' + (ACUERDOS.length ? ', buzones de voz y llamadas por día' : '') + (RELIGAR ? ' y canales religados' : '');
+    repLink.addEventListener('click', openDayReport);
+    els.foot.appendChild(repLink);
     var fbLink = el('span', 'flink', '📝 ¿Algo falla o tienes una idea? Envíanos un comentario');
     fbLink.addEventListener('click', openFeedback);
     els.foot.appendChild(fbLink);
@@ -1094,6 +1503,7 @@
     els.burst = el('div', 'burst');
     els.panel.appendChild(els.burst);
     buildFeedback();
+    buildDayReport();
     shadow.appendChild(els.panel);
 
     els.toasts = el('div', 'toasts');
@@ -1282,6 +1692,7 @@
 
   function openFeedback() {
     if (mem.ui.min) toggleMin();
+    if (els.rep) els.rep.classList.remove('show');
     els.panel.classList.add('fb-open');
     els.fb.classList.add('show');
     els.fbMsg.textContent = '';
@@ -1340,12 +1751,24 @@
         : 'Five9: sin datos todavía',
       'Errores recientes: ' + (mem.errors.length ? mem.errors.map(function (e) { return fmtClock(e.at) + ' ' + e.msg; }).join(' | ') : 'ninguno')
     ];
+    var extra = [];
+    if (s) {
+      extra.push('Pausas sobre el límite ahora: ' + s.pauses.filter(function (p) { return p.over; }).length +
+        ' · colas sin técnicos libres: ' + mem.queues.length);
+    }
     if (ACUERDOS.length) {   // só números: sem nomes de cliente, campanha nem telefones
-      lines.splice(4, 0, 'Acuerdos: ' + ACUERDOS.length + ' · campañas encontradas ' + ACUERDOS.map(function (a) { return a.campaigns.length; }).join('/') +
+      extra.push('Acuerdos: ' + ACUERDOS.length + ' · campañas encontradas ' + ACUERDOS.map(function (a) { return a.campaigns.length; }).join('/') +
         ' · buzones de voz hoy ' + Object.keys(mem.vm.items).length + ' (pendientes ' + vmOpenItems(false).length + ')' +
+        ' · colas conocidas ' + ((mem.catalog.fixedSkills || []).length + mem.vm.learned.length) +
         (mem.vm.lastOkAt ? ' · revisado ' + new Date(mem.vm.lastOkAt).toLocaleTimeString('es-ES') : '') +
         (mem.vm.error || mem.catalog.error ? ' · error: ' + (mem.vm.error || mem.catalog.error) : ''));
     }
+    if (RELIGAR) {
+      var cnt = {};
+      mem.rel.log.forEach(function (r) { cnt[r.result] = (cnt[r.result] || 0) + 1; });
+      extra.push('Fase 2: modo ' + relMode() + ' · hoy ' + (cnt.ok || 0) + ' religados, ' + (cnt.error || 0) + ' errores, ' + (cnt.sim || 0) + ' simulados');
+    }
+    Array.prototype.splice.apply(lines, [4, 0].concat(extra));
     return lines.join('\n');
   }
 
@@ -1408,16 +1831,174 @@
     if (viaMail || copied) mem.fbDone = true;   // ao fechar, limpa o texto já enviado
   }
 
+  // ---------- informe do dia: resumo e arquivos CSV para o Excel ----------
+  // CSV com ";" e BOM UTF-8, como o Excel em espanhol abre direto. Os telefones saem parcialmente ocultos.
+  function buildDayReport() {
+    var o = els.rep = el('div', 'fbk rep');
+    var box = el('div', 'box');
+    box.appendChild(el('h3', null, '📊 Informe del día'));
+    els.repSum = el('pre', 'sum');
+    box.appendChild(els.repSum);
+    var dl = el('div', 'dl');
+    els.repBtns = {};
+    [['pausas', '⬇️ Pausas de hoy (técnico, tipo, inicio, fin, duración, límite)', true],
+      ['buzones', '⬇️ Buzones de voz de hoy (llegada, cola, estado, minutos hasta procesar)', ACUERDOS.length > 0],
+      ['dias', '⬇️ Llamadas y buzones de voz por día (acuerdos)', ACUERDOS.length > 0],
+      ['religados', '⬇️ Canales religados hoy (fase 2)', RELIGAR]].forEach(function (b) {
+      if (!b[2]) return;
+      var btn = el('button', null, b[1]);
+      btn.addEventListener('click', function () { downloadReport(b[0]); });
+      els.repBtns[b[0]] = btn;
+      dl.appendChild(btn);
+    });
+    box.appendChild(dl);
+    box.appendChild(el('div', 'hint', 'Se descarga un archivo .csv que se abre con Excel. Los datos son los de este ordenador: las pausas y los buzones de voz desde que el panel está abierto hoy. Los teléfonos salen ocultos en parte.'));
+    els.repMsg = el('div', 'msg');
+    box.appendChild(els.repMsg);
+    var btns = el('div', 'btns');
+    var close = el('button', 'pri', 'Cerrar');
+    close.addEventListener('click', closeDayReport);
+    btns.appendChild(close);
+    box.appendChild(btns);
+    o.appendChild(box);
+    els.panel.appendChild(o);
+  }
+
+  function openDayReport() {
+    if (mem.ui.min) toggleMin();
+    closeFeedback();
+    els.panel.classList.add('fb-open');
+    els.rep.classList.add('show');
+    els.repMsg.textContent = '';
+    els.repSum.textContent = reportSummary();
+  }
+
+  function closeDayReport() {
+    els.rep.classList.remove('show');
+    els.panel.classList.remove('fb-open');
+  }
+
+  function pauseRows() {
+    // pausas encerradas hoje + as que estão em andamento agora
+    var now = Date.now(), list = mem.history.map(function (h) { return { id: h.id, name: h.name, rid: h.rid, start: h.start, end: h.end, next: nextLabel(h) }; });
+    ((mem.lastSnap && mem.lastSnap.pauses) || []).forEach(function (p) { list.push({ id: p.id, name: p.name, rid: p.rid, start: p.since, end: null, next: 'en curso' }); });
+    return list.map(function (x) {
+      var dur = (x.end || now) - x.start, lim = pauseLimit(x.rid);
+      x.reason = reasonName(x.rid); x.dur = dur; x.limit = lim; x.over = lim && dur > lim * 60000 ? dur - lim * 60000 : 0;
+      return x;
+    }).sort(function (a, b) { return a.start - b.start; });
+  }
+
+  function reportSummary() {
+    var now = Date.now(), lines = [], pr = pauseRows(), done = pr.filter(function (x) { return x.end; });
+    var total = 0, over = 0, byType = {}, order = [];
+    done.forEach(function (x) {
+      total += x.dur; if (x.over) over++;
+      if (!byType[x.reason]) { byType[x.reason] = { n: 0, ms: 0 }; order.push(x.reason); }
+      byType[x.reason].n++; byType[x.reason].ms += x.dur;
+    });
+    order.sort(function (a, b) { return byType[b].ms - byType[a].ms; });
+    lines.push('Hoy, ' + fmtDate(now) + ' (hasta las ' + fmtClock(now) + ')');
+    lines.push('');
+    lines.push('Pausas finalizadas: ' + done.length + ' · tiempo total ' + fmtElapsed(total) + (over ? ' · ' + over + ' sobre el límite' : ''));
+    order.slice(0, 8).forEach(function (r) { lines.push('  ' + pauseStyle(r).emoji + ' ' + r + ': ' + byType[r].n + ' (' + fmtElapsed(byType[r].ms) + ')'); });
+    var nowPause = pr.filter(function (x) { return !x.end; });
+    lines.push('En pausa ahora: ' + nowPause.length + (nowPause.filter(function (x) { return x.over; }).length ? ' (' + nowPause.filter(function (x) { return x.over; }).length + ' sobre el límite)' : ''));
+    lines.push('Límites: ' + PAUSE_LIMITS.filter(function (p) { return p.min; }).map(function (p) { return p.label + ' ' + p.min + ' min'; }).join(' · '));
+    if (mem.queues.length) lines.push('Colas con llamadas esperando y sin técnicos libres ahora: ' + mem.queues.length);
+    ACUERDOS.forEach(function (ac, i) {
+      var a = mem.acuerdos[i], s = vmDayStats()[i];
+      lines.push('');
+      lines.push('Acuerdo ' + ac.nombre + ':');
+      lines.push('  Llamadas: ' + (a && a.calls.n ? a.calls.total + ' recibidas · ' + a.calls.handled + ' gestionadas · ' + a.calls.abandoned + ' abandonadas (' + (RANGE_ES[a.range] || a.range) + ')' : 'sin datos') +
+        (a && a.range !== 'CURRENT_DAY' ? '. Para el día completo, pon el filtro de Five9 en «Día».' : ''));
+      lines.push('  Buzones de voz: ' + s.buzones + ' · ' + s.pendientes + ' pendientes' + (s.medidos ? ' · ' + s.aTiempo + ' de ' + s.medidos + ' devueltos a tiempo · media ' + Math.round(s.minutos / s.medidos) + ' min' : ''));
+    });
+    if (RELIGAR) {
+      var ok = mem.rel.log.filter(function (r) { return r.result === 'ok'; }).length;
+      lines.push('');
+      lines.push('Canales religados hoy: ' + ok + ' · modo ' + ({ off: 'apagado', sim: 'simulación', auto: 'automático' })[relMode()]);
+    }
+    return lines.join('\n');
+  }
+
+  function csvCell(v) { v = v == null ? '' : String(v); return /[;"\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function csvNum(x) { return String(Math.round(x * 10) / 10).replace('.', ','); }
+  function maskPhone(n) { var d = String(n || '').replace(/\D/g, ''); return d.length >= 6 ? d.slice(0, 3) + '****' + d.slice(-2) : (d ? '***' : 'oculto'); }
+
+  function reportData(kind) {
+    var rows = [], start = dayStart();
+    if (kind === 'pausas') {
+      rows.push(['Técnico', 'Pausa', 'Fecha', 'Inicio', 'Fin', 'Duración', 'Minutos', 'Límite (min)', 'Minutos sobre el límite', 'Después']);
+      pauseRows().forEach(function (x) {
+        rows.push([x.name, x.reason, fmtDate(x.start), fmtTime(x.start), x.end ? fmtTime(x.end) : '', fmtElapsed(x.dur), csvNum(x.dur / 60000),
+          x.limit || '', x.over ? csvNum(x.over / 60000) : '', x.next]);
+      });
+    } else if (kind === 'buzones') {
+      rows.push(['Acuerdo', 'Fecha', 'Llegada', 'Teléfono (parcial)', 'Cola', 'Estado', 'Procesado por', 'Procesado a las', 'Minutos hasta procesar', 'A tiempo']);
+      Object.keys(mem.vm.items).map(function (id) { return mem.vm.items[id]; })
+        .filter(function (it) { return !it.demo && it.created >= start; })
+        .sort(function (a, b) { return a.created - b.created; })
+        .forEach(function (it) {
+          var ac = ACUERDOS[it.ac] || {}, measured = it.state === 'PROCESSED' && it.sawOpen && it.doneAt, mins = measured ? (it.doneAt - it.created) / 60000 : null;
+          rows.push([ac.nombre, fmtDate(it.created), fmtTime(it.created), maskPhone(it.number), skillName(it.skillId), VM_STATE_ES[it.state] || it.state,
+            vmWho(it) || '', it.doneAt && it.sawOpen ? fmtTime(it.doneAt) : '', mins == null ? '' : csvNum(mins),
+            mins == null ? '' : (mins <= ac.limiteMin ? 'Sí' : 'No')]);
+        });
+    } else if (kind === 'dias') {
+      rows.push(['Fecha', 'Acuerdo', 'Llamadas recibidas', 'Gestionadas', 'Abandonadas', 'Buzones de voz', 'Medidos', 'Devueltos a tiempo', 'Media hasta procesar (min)']);
+      Object.keys(mem.dias).sort().forEach(function (d) {
+        (mem.dias[d] || []).forEach(function (r) {
+          if (!r) return;
+          var p = d.split('-'), c = r.llamadas;
+          rows.push([p[2] + '/' + p[1] + '/' + p[0], r.nombre, c ? c.total : '', c ? c.handled : '', c ? c.abandoned : '', r.buzones, r.medidos, r.aTiempo, r.medidos ? csvNum(r.minutos / r.medidos) : '']);
+        });
+      });
+    } else if (kind === 'religados') {
+      rows.push(['Fecha', 'Hora', 'Técnico', 'Canales', 'Resultado', 'Detalle']);
+      mem.rel.log.forEach(function (r) {
+        rows.push([fmtDate(r.at), fmtTime(r.at), r.name, (r.channels || []).map(label).join(', '), (REL_RESULT[r.result] || ['', r.result])[1], r.error || '']);
+      });
+    }
+    return rows;
+  }
+
+  function downloadReport(kind) {
+    var rows = reportData(kind);
+    var text = '\ufeff' + rows.map(function (r) { return r.map(csvCell).join(';'); }).join('\r\n') + '\r\n';
+    var name = 'vigia-' + kind + '-' + fiveDate(Date.now()) + '.csv';
+    try {
+      // o download sai pela página do Five9 (também quando o painel está na janela flutuante)
+      var url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+      var a = document.createElement('a');
+      a.href = url; a.download = name; a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 5000);
+      els.repMsg.classList.remove('err');
+      els.repMsg.textContent = '✅ Descargado: ' + name + ' (' + (rows.length - 1) + (rows.length === 2 ? ' fila' : ' filas') + '). Está en la carpeta de descargas del navegador.';
+    } catch (e) {
+      els.repMsg.classList.add('err');
+      els.repMsg.textContent = 'No se pudo descargar: ' + ((e && e.message) || e);
+    }
+    return { file: name, rows: rows.length - 1 };
+  }
+
   function supportsPip() {
     return ('documentPictureInPicture' in window) && loadJson('vigiaFive9.forcePopup', 0) !== 1;
   }
 
   function updateButtons() {
+    var mode = relMode();
+    els.title.textContent = 'Vigía Five9' + (mode === 'auto' ? ' · 🔁' : mode === 'sim' ? ' · 🧪' : '');
+    els.title.title = mode === 'auto' ? 'Vigía Five9 \u00b7 fase 2: religa canales automáticamente'
+      : mode === 'sim' ? 'Vigía Five9 \u00b7 fase 2 en simulación: solo muestra a quién religaría'
+        : 'Vigía Five9 \u00b7 fase 1: solo avisa, no modifica nada en Five9';
     els.animBtn.textContent = mem.ui.noAnim ? '💤' : '✨';
     els.animBtn.title = mem.ui.noAnim ? 'Animaciones desactivadas: clic para activarlas' : 'Animaciones activadas: clic para desactivarlas';
     els.soundBtn.textContent = mem.ui.mute ? '🔕' : '🔔';
     els.soundBtn.title = mem.ui.mute ? 'Sonido desactivado: clic para activarlo'
-      : 'Sonido activado (pausas' + (ACUERDOS.length ? ' y buzones de voz' : '') + '): clic para silenciar';
+      : 'Sonido activado (pausas, pausas largas, colas sin técnicos' + (ACUERDOS.length ? ', buzones de voz' : '') + '): clic para silenciar';
     els.minBtn.textContent = mem.ui.min ? '▢' : '—';
     els.minBtn.title = mem.ui.min ? 'Restaurar' : 'Minimizar';
     els.floatBtn.textContent = floatWin ? '↩' : '⧉';
@@ -1456,6 +2037,49 @@
     els.secHeads[kind].arrow.textContent = closed ? '▸' : '▾';
     els.lists[kind].style.display = closed ? 'none' : '';
     if (els.filters[kind]) els.filters[kind].bar.style.display = closed ? 'none' : '';
+    if (kind === 'religado' && els.relBar) els.relBar.style.display = closed ? 'none' : '';
+  }
+
+  // ---------- fase 2: escolha do modo (Apagado, Simulación, Automático) ----------
+  // "Automático" pede uma confirmação no próprio painel antes de valer.
+  function updateRelBar() {
+    var bar = els.relBar;
+    if (!bar) return;
+    var mode = relMode();
+    bar.textContent = '';
+    bar.appendChild(el('span', 'flabel', 'Religar canales:'));
+    [['off', '⏹ Apagado'], ['sim', '🧪 Simulación'], ['auto', '🔁 Automático']].forEach(function (m) {
+      var c = el('span', 'chip' + (mode === m[0] ? ' on rel-' + m[0] : ''), m[1]);
+      c.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (m[0] === 'auto' && mode !== 'auto') { mem.relConfirm = true; updateRelBar(); return; }
+        setRelMode(m[0]);
+      });
+      bar.appendChild(c);
+    });
+    if (mem.relConfirm) {
+      var ok = el('span', 'chip confirm', '✔ Sí, religar de verdad');
+      ok.addEventListener('click', function (ev) { ev.stopPropagation(); setRelMode('auto'); });
+      var no = el('span', 'chip', 'Cancelar');
+      no.addEventListener('click', function (ev) { ev.stopPropagation(); mem.relConfirm = false; updateRelBar(); });
+      bar.appendChild(ok); bar.appendChild(no);
+    }
+    var hint = mem.relConfirm
+      ? 'En modo automático el Vigía cambia el estado en Five9: vuelve a conectar los canales de quien esté en Listo sin todos sus canales. Nunca toca pausas ni llamadas. Mejor que lo active un solo coordenador por turno.'
+      : mode === 'auto' ? 'Activo: religa los canales de quien esté en Listo sin todos sus canales (pasados 15 s, más una espera de hasta 20 s). Máximo 3 intentos en 30 min por técnico.'
+        : mode === 'sim' ? 'Simulación: muestra a quién religaría, sin cambiar nada en Five9.'
+          : 'Apagado: solo avisa, como en la fase 1.';
+    bar.appendChild(el('div', 'rhint', hint));
+  }
+
+  function setRelMode(m) {
+    mem.relConfirm = false;
+    if (m === 'off') delete mem.ui.religar; else mem.ui.religar = m;
+    saveUi();
+    mem.rel.episode = {};
+    updateRelBar();
+    updateButtons();
+    safeTick();
   }
 
   // ---------- filtros (En pausa: por tipo de pausa; habilidades: por habilidade) ----------
@@ -1467,7 +2091,7 @@
     var counts = {}, order = [], emojiOf = {};
     items.forEach(function (it) {
       (it.groups || []).forEach(function (g) {
-        if (!(g in counts)) { counts[g] = 0; order.push(g); emojiOf[g] = it.groupEmoji || ''; }
+        if (!(g in counts)) { counts[g] = 0; order.push(g); emojiOf[g] = g === OVER_GROUP ? '⏱️' : (it.groupEmoji || ''); }
         counts[g]++;
       });
     });
@@ -1531,8 +2155,17 @@
     els.status.style.display = 'none';
     var now = Date.now();
     var rows = {
+      cola: mem.queues.map(function (q) {
+        return {
+          key: 'q|' + q.id + '|' + q.since, emoji: '📞', anim: 'pulse', name: q.name, cls: 'wrap',
+          detail: q.calls + (q.calls === 1 ? ' llamada esperando' : ' llamadas esperando') + ' · ' + queueTeam(q.b),
+          time: fmtElapsed(now - q.since),
+          tip: 'Sin ningún técnico libre para llamadas desde las ' + fmtClock(q.since) + ' (según el Vigía).' + (q.callbacks ? '\nDevoluciones de llamada en cola: ' + q.callbacks : '') +
+            '\nSolo se avisan las colas que atiende algún técnico de tu vista.'
+        };
+      }),
       canal: snap.channels.map(function (c) {
-        return { id: c.id, key: 'c|' + c.id + '|' + c.key, emoji: '🔌', name: c.name, detail: 'sin ' + c.missing.map(label).join(', ') + (c.onCall ? ' (en llamada)' : ''), time: fmtElapsed(now - c.since) };
+        return { id: c.id, key: 'c|' + c.id + '|' + c.key, emoji: '🔌', name: c.name, detail: 'sin ' + c.missing.map(label).join(', ') + (c.onCall ? ' (en llamada)' : '') + relNote(c, now), time: fmtElapsed(now - c.since) };
       }),
       // livres há mais tempo primeiro
       libre: snap.free.slice().sort(function (a, b) { return a.since - b.since; }).map(function (x) {
@@ -1542,22 +2175,27 @@
         };
       }),
       pausa: snap.pauses.slice().sort(function (a, b) { return a.since - b.since; }).map(function (p) {
-        var reason = reasonName(p.rid), st = pauseStyle(reason);
+        var reason = reasonName(p.rid), st = pauseStyle(reason), lim = pauseLimit(p.rid), dur = now - p.since;
+        var over = lim && dur >= lim * 60000;
         return {
-          id: p.id, key: 'p|' + p.id + '|' + p.key, emoji: st.emoji, anim: st.anim, name: p.name, detail: reason, time: fmtElapsed(now - p.since),
-          groups: [reason], groupEmoji: st.emoji,
-          tip: 'En pausa desde las ' + fmtClock(p.since) + (p.restartedAt ? ' (Five9 reinició el contador a las ' + fmtClock(p.restartedAt) + ')' : '') + reasonOrigNote(p.rid)
+          id: p.id, key: 'p|' + p.id + '|' + p.key, emoji: st.emoji, anim: st.anim, name: p.name, cls: over ? 'over' : null,
+          detail: reason + (over ? ' · ⏱️ +' + Math.floor((dur - lim * 60000) / 60000) + ' min' : ''), time: fmtElapsed(dur),
+          groups: over ? [reason, OVER_GROUP] : [reason], groupEmoji: st.emoji,
+          tip: 'En pausa desde las ' + fmtClock(p.since) + (p.restartedAt ? ' (Five9 reinició el contador a las ' + fmtClock(p.restartedAt) + ')' : '') + reasonOrigNote(p.rid) +
+            (lim ? '\nLímite de ' + reason + ': ' + lim + ' min' + (over ? ' · ⏱️ ' + Math.floor((dur - lim * 60000) / 60000) + ' min sobre el límite' : '') : '\nSin límite de tiempo para este tipo de pausa')
         };
       }),
       historial: mem.history.slice(-CFG.historyShow).reverse().map(function (h) {
-        var reason = reasonName(h.rid);
+        var reason = reasonName(h.rid), lim = pauseLimit(h.rid), dur = h.end - h.start, over = lim && dur > lim * 60000;
         return {
-          id: h.id, key: 'h|' + h.id + '|' + h.start, emoji: pauseStyle(reason).emoji, name: h.name,
+          id: h.id, key: 'h|' + h.id + '|' + h.start, emoji: pauseStyle(reason).emoji, name: h.name, cls: over ? 'h-over' : null,
           detail: reason + ' → ' + nextLabel(h),
-          time: fmtElapsed(h.end - h.start),
-          tip: reason + ' de ' + fmtClock(h.start) + ' a ' + fmtClock(h.end) + ' (' + fmtElapsed(h.end - h.start) + ')' + reasonOrigNote(h.rid)
+          time: fmtElapsed(dur),
+          tip: reason + ' de ' + fmtClock(h.start) + ' a ' + fmtClock(h.end) + ' (' + fmtElapsed(dur) + ')' + reasonOrigNote(h.rid) +
+            (over ? '\n⏱️ ' + Math.floor((dur - lim * 60000) / 60000) + ' min sobre el límite de ' + lim + ' min' : '')
         };
       }),
+      religado: RELIGAR ? relRows() : [],
       habilidad: snap.skills.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (s) {
         var names = s.skills.map(String).filter(function (n, i, a) { return a.indexOf(n) === i; });
         return { id: s.id, key: 's|' + s.id + '|' + s.key, emoji: '🧩', name: s.name, detail: s.skills.length + ' inactiva(s): ' + s.skills.join(', '), tip: s.skills.join('\n'), groups: names };
@@ -1574,7 +2212,7 @@
       var countClass = count ? 'p-' + s.kind : 'zero';
       if (els.pills[s.kind]) {                   // o cabeçalho sempre mostra o total, sem filtro
         els.pills[s.kind].textContent = String(count);
-        els.pills[s.kind].className = 'pill ' + countClass + (s.kind === 'acuerdo' && !count ? ' hide' : '');
+        els.pills[s.kind].className = 'pill ' + countClass + (s.hideZero && !count ? ' hide' : '');
       }
       var total = s.kind === 'historial' ? mem.history.length : count;
       els.secHeads[s.kind].cnt.textContent = filtered ? items.length + ' de ' + total : String(total);
@@ -1591,6 +2229,7 @@
         var d = el('span', 'd', it.detail); if (it.tip) d.title = it.tip; r.appendChild(d);
         if (it.time) r.appendChild(el('span', 't', it.time));
         r.addEventListener('click', function () {
+          if (it.onClick) { it.onClick(); return; }   // linha de ação (ex.: buscar as filas do acordo)
           if (mem.seen[it.key]) delete mem.seen[it.key]; else mem.seen[it.key] = true;
           r.classList.toggle('seen', !!mem.seen[it.key]);
         });
@@ -1726,12 +2365,16 @@
     loadReasonNames(f.C);
     ensureHistory(f.C);
     var snap = mem.lastSnap = readSnapshot(f);
+    checkPauseLimits(snap);   // antes de raiseEvents: pausas já longas na primeira leitura não avisam
     raiseEvents(snap);
+    checkQueues(f, snap);
+    religar(f, snap);
     if (ACUERDOS.length) {
       loadCatalog(f.C);
       mem.acuerdos = readAcuerdos(f);
       maybePollVoicemails(f);
       checkVoicemailTimers();
+      recordDays(f.C);
     }
     render(snap);
   }
@@ -1772,8 +2415,15 @@
       }),
       buzones: ACUERDOS.length ? {
         hoy: Object.keys(vm.items).length, pendientes: vmOpenItems(true).length, colasVigiladas: vm.watch.length,
+        colasConocidas: (mem.catalog.fixedSkills || []).length + vm.learned.length,
+        busquedaColas: vm.scan ? { buscando: vm.scan.running, revisadas: vm.scan.done, total: vm.scan.total, encontradas: Object.keys(vm.scan.found).length } : null,
         ultimaLectura: vm.lastOkAt ? new Date(vm.lastOkAt).toLocaleTimeString('es-ES') : null, leyendo: vm.polling, error: vm.error || mem.catalog.error || null
-      } : null
+      } : null,
+      diasGuardados: Object.keys(mem.dias).length,
+      limitesPausa: PAUSE_LIMITS.map(function (p) { return p.label + '=' + p.min; }).join(', '),
+      pausasSobreLimite: mem.lastSnap ? mem.lastSnap.pauses.filter(function (p) { return p.over; }).length : null,
+      colasSinTecnicos: mem.queues.length,
+      religar: RELIGAR ? { modo: relMode(), hoy: mem.rel.log.length, pendientes: Object.keys(mem.rel.pending).length } : 'no habilitado en el paquete'
     };
   }
 
@@ -1789,6 +2439,24 @@
       setTimeout(function () { delete mem.vm.items.demo; safeTick(); }, 120000);
       safeTick();
       return 'demo: buzón de voz (se borra en 2 min)';
+    }
+    if (/l[ií]mite/i.test(reason)) {   // pausa acima do limite
+      toast('pausalarga', '⏱️ tecnico.demo lleva 12 min en WC (límite: 10 min) (demostración)');
+      burst('⏱️', 'tecnico.demo · 12 min en WC', ['⏱️', '💩']);
+      ticker('⏱️ tecnico.demo · 12 min en WC');
+      playSound('long', true);
+      return 'demo: pausa sobre el límite';
+    }
+    if (/cola/i.test(reason)) {        // fila sem técnico livre
+      toast('cola', '📞 COLA_DEMO: 2 llamadas esperando y ningún técnico libre (4 conectados con la habilidad: 3 atendiendo, 1 en pausa) (demostración)');
+      burst('📞', 'COLA_DEMO · 2 en espera', ['📞', '⏳']);
+      ticker('📞 COLA_DEMO · 2 en espera');
+      playSound('queue', true);
+      return 'demo: cola sin técnicos libres';
+    }
+    if (/religar/i.test(reason)) {     // fase 2, sem enviar nada
+      toast('religa', '🔁 Canales religados: tecnico.demo (Correo de voz) (demostración, no se envió nada)');
+      return 'demo: religar (no envía nada)';
     }
     var st = reason === 'Listo' ? { emoji: '🎉', msg: '¡De vuelta!', parts: ['🎉', '🎊', '✨'] } : pauseStyle(reason);
     toast(reason === 'Listo' ? 'info' : 'pausa', st.emoji + ' tecnico.demo · ' + (st.msg || reason) + ' (demostración)');
@@ -1809,6 +2477,10 @@
     safeTick();
   }
 
-  window.__vigiaFive9 = { version: VERSION, phase: 1, stop: stop, status: status, demo: demo };
+  window.__vigiaFive9 = {
+    version: VERSION, phase: RELIGAR ? 2 : 1, stop: stop, status: status, demo: demo,
+    buscarColas: scanQueues,                                                        // filas dos correios de voz dos acordos
+    informe: function (kind) { return kind ? reportData(kind) : reportSummary(); }  // dados do informe do dia, sem baixar
+  };
   start();
 })();
