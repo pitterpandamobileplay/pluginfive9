@@ -6,5 +6,8 @@
  * estes valores a partir de config.local.json, um arquivo local que não vai para o GitHub.
  */
 window.__vigiaFive9Config = {
-  feedbackEmail: ''   // quem recebe os relatos do botão "📝 Enviar un fallo o una sugerencia"
+  feedbackEmail: '',   // quem recebe os relatos do botão "📝 Enviar un fallo o una sugerencia"
+  // Acordos acompanhados: seção com as chamadas de entrada e os correios de voz das campanhas do acordo.
+  // Exemplo: [{ nombre: 'Cliente', campanas: 'TEXTO_DO_NOME_DAS_CAMPANHAS', avisoMin: 8, limiteMin: 10 }]
+  acuerdos: []
 };

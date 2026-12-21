@@ -34,6 +34,9 @@ A interface do painel é **toda em espanhol**, como o Five9. Entre parênteses, 
 - **Filtros:** "En pausa" filtra por tipo de pausa (botões com o total de cada uma) e "Con habilidades inactivas" filtra por habilidade (lista suspensa). Os avisos continuam valendo para todos os técnicos.
 - **Janela própria (⧉):** no Edge, Chrome, Opera e Brave, o painel pode ficar numa **janela flutuante sobre todas as janelas**. No Firefox, abre uma janela separada comum. Minimizada, a janela encolhe até a barra.
 - **📝 Falhas e sugestões:** o coordenador escreve o que aconteceu ou a ideia, e o Vigía abre o e-mail dele com o relato pronto, mais os dados técnicos (versão, navegador, totais), sem nomes de técnicos.
+- 📼 **Acordos** ("Acuerdo …: llamadas y buzones de voz"), opcional, configurado no pacote:
+  - chamadas de entrada recebidas, gestionadas e abandonadas das campanhas de um cliente, para cruzar com os tickets;
+  - os correios de voz do dia desse cliente, com o tempo de espera de cada um e avisos aos 8 e aos 10 minutos, para devolver a ligação a tempo.
 
 Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 
@@ -46,9 +49,10 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 
 ## Segurança e privacidade
 - **Sem credenciais:** a extensão **não pede, não vê e não guarda** usuário nem senha. Ela usa a sessão de quem fez o login.
-- **Só leitura na fase 1:** a única chamada de rede própria lê os nomes dos motivos de pausa.
+- **Só leitura na fase 1:** as chamadas de rede próprias leem os nomes dos motivos de pausa e, com acordos configurados, as campanhas, as filas e as listas de correios de voz. Para ler uma lista de correios de voz, o Five9 exige criar uma "vista" de consulta, que o Vigía apaga logo depois. Nenhum correio de voz é alterado.
 - **Nada sai do navegador:** preferências e histórico do dia ficam no `localStorage` do próprio navegador, e nada é enviado para servidores de terceiros. Os relatos do 📝 saem pelo e-mail do próprio coordenador, só quando ele clica em Enviar.
-- **Repositório sem dados da operação:** nenhum nome de técnico, ID, usuário ou senha está versionado. O `.gitignore` bloqueia arquivos de acesso locais, as saídas das ferramentas de investigação, o `config.local.json` e os pacotes de `dist/`, que levam o e-mail de quem recebe os relatos.
+- **Telefones só na tela:** os números dos correios de voz aparecem no painel, como no próprio Five9, mas não são guardados nem vão no relato do 📝.
+- **Repositório sem dados da operação:** nenhum nome de técnico, cliente, fila, ID, usuário ou senha está versionado. O `.gitignore` bloqueia arquivos de acesso locais, as saídas das ferramentas de investigação, o `config.local.json` e os pacotes de `dist/`, que levam o e-mail de quem recebe os relatos e os acordos.
 
 ## Estrutura do repositório
 ```
@@ -58,7 +62,7 @@ Detalhes de uso: [extensao/LEIAME.md](extensao/LEIAME.md).
 ├── extensao/                    a extensão (Manifest V3)
 │   ├── manifest.json
 │   ├── config.js                configuração do pacote (vazia aqui; preenchida por empacotar.ps1)
-│   ├── vigia.js                 todo o código: leitura, regras, painel, som, animações, janela própria, feedback
+│   ├── vigia.js                 todo o código: leitura, regras, acordos, painel, som, animações, janela própria, feedback
 │   ├── LEIAME.md                instalação, uso e distribuição, em português
 │   └── LEEME.md                 guia em espanhol para supervisão e coordenação (vai no pacote)
 ├── docs/
@@ -81,8 +85,10 @@ Para o Firefox e para a distribuição pela TI, veja [extensao/LEIAME.md](extens
 
 **Gerar o pacote para o time:**
 ```powershell
-# uma vez: config.local.json na raiz, com quem recebe os relatos do 📝 (fica fora do GitHub)
-#   { "feedbackEmail": "pessoa@empresa.com" }
+# uma vez: config.local.json na raiz (fica fora do GitHub), com quem recebe os relatos do 📝
+# e, se quiser, os acordos acompanhados:
+#   { "feedbackEmail": "pessoa@empresa.com",
+#     "acuerdos": [ { "nombre": "Cliente", "campanas": "TEXTO_DAS_CAMPANHAS", "avisoMin": 8, "limiteMin": 10 } ] }
 .\ferramentas\empacotar.ps1       # gera dist\vigia-five9-{versão}.zip, com o guia LEEME.md em espanhol
 ```
 
@@ -99,4 +105,4 @@ Veja [ferramentas/README.md](ferramentas/README.md) e [docs/arquitetura.md](docs
 O checklist da fase 1 está em [docs/fase1-plano-de-testes.md](docs/fase1-plano-de-testes.md). A fase 2 só começa depois que a fase 1 for validada pelos coordenadores.
 
 ## Versão atual
-**0.7.0.** Veja o [CHANGELOG](CHANGELOG.md).
+**0.8.0.** Veja o [CHANGELOG](CHANGELOG.md).

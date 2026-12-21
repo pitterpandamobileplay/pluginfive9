@@ -9,6 +9,7 @@ Extensão de navegador para a tela de supervisão do Five9 (Supervisor de Escrit
 ## O que o painel mostra
 | Seção (como aparece no painel) | Conteúdo |
 |---|---|
+| **Acuerdo …: llamadas y buzones de voz** | Só quando o pacote tem acordos configurados. Mostra as chamadas de entrada e os correios de voz do dia das campanhas de um cliente. Veja [Acordos](#acordos-chamadas-e-correios-de-voz). |
 | **En Listo con canal desconectado** | Técnico em Listo com algum canal do seu cadastro desligado (Voz, Correo de voz, Chat ou Correo electrónico) há mais de 15 segundos. Mostra há quanto tempo o canal está desligado. Canais que o técnico não tem cadastrados são ignorados. |
 | **Listos y disponibles** | Técnicos em Listo, **sem nenhuma interação em andamento** (ligação, ACW, chat, e-mail, caso ou correio de voz) e **com todos os canais** do seu cadastro. Mostra desde quando estão livres e há quanto tempo, com quem está livre há mais tempo no topo. O total fica na pílula verde do cabeçalho. |
 | **En pausa** | Técnicos em No listo, com o motivo, um emoji animado do tipo de pausa e o tempo na pausa. Se o Five9 reiniciar o contador sem o técnico trocar de motivo (por exemplo, numa ligação durante a pausa), o Vigía continua contando desde o início. |
@@ -23,6 +24,26 @@ Avisos que aparecem sobre o painel:
 - **"entró en pausa"** ou **"cambió de pausa"**, com o tempo da pausa anterior. Estes dois **tocam um som**.
 - **"volvió a Listo"** ou **"se desconectó"**, com o tempo que ficou na pausa.
 - **Canal desconectado** e **habilidad desactivada**.
+- Com acordos: **📼 nuevo buzón de voz**, **⏰ aos 8 minutos** e **🚨 aos 10 minutos** sem retorno, todos com som, e **✅ processado**.
+
+## Acordos: chamadas e correios de voz
+Alguns clientes pedem que os correios de voz sejam devolvidos em poucos minutos, e a coordenação precisa cruzar as chamadas recebidas com os tickets gerados. Para isso, o pacote pode trazer **acordos**: cada um junta as campanhas de um cliente pelo nome. A seção **"Acuerdo {nome}: llamadas y buzones de voz"** aparece então no topo do painel.
+
+**Chamadas de entrada.** A linha **📞 Llamadas** soma as campanhas de entrada do acordo: **recebidas** ("Total de llamadas" do Five9), **gestionadas** (por técnicos ou pelas regras do IVR) e **abandonadas**. Passe o mouse para ver também as conectadas e as encerradas no IVR.
+- O período é o mesmo do Five9: o filtro **Intervalo de tiempo** de quem está logado. Ao lado dos números aparece qual é (Hora, Día, Turno…).
+- Para ver o **dia todo**, no Five9 vá em **Filtros → Intervalo de tiempo → «Día»**. Enquanto não for «Día», o painel mostra essa dica. O Vigía não muda o filtro, porque ele vale para toda a tela do coordenador.
+
+**Correios de voz.** Cada correio de voz do dia do acordo aparece numa linha, com o telefone, a fila, a hora em que chegou e o estado: En cola, Aceptado (um técnico pegou), Procesado ou Borrado.
+- Os pendentes ficam no topo, do mais antigo para o mais novo, com o tempo de espera: 🟢 até 5 min, 🟡 até 8 min, 🔴 depois de 8 min e 🔴 piscando a partir de 10 min.
+- Os processados mostram ✅, quem processou e em quanto tempo, quando o painel viu o processamento.
+- **Fuera de la cola:** o correio de voz saiu da fila sem ser processado ali (foi passado a outra fila ou a um técnico).
+- O resumo diz, por exemplo, "Buzones de voz hoy: 4 · 1 pendiente · 3 de 3 devueltos a tiempo".
+- A pílula azul do cabeçalho conta os pendentes e some quando não há nenhum.
+- Avisos, com som: **📼** quando chega um correio de voz novo (três tons subindo), **⏰** aos 8 minutos ("quedan 2 min") e **🚨** aos 10 minutos (quatro bipes). Os minutos podem mudar por acordo.
+
+**Ver sem esperar um correio de voz:** no console (F12), `__vigiaFive9.demo('buzon')` mostra um correio de voz de demonstração (600 000 000). Ele fica vermelho em uns 20 segundos, com o aviso ⏰, e some em 2 minutos. Não muda nada no Five9.
+
+**Como o Vigía encontra os correios de voz.** Cada fila do Five9 recebe correios de voz de dezenas de campanhas. Quando o contador de correios de voz pendentes de uma fila muda, o Vigía lê a lista dos últimos 100 dessa fila e fica só com os das campanhas do acordo. Para ler a lista, o Five9 exige criar uma "vista" de consulta, que o Vigía apaga em seguida. **Nenhum correio de voz é aceito, movido ou apagado.**
 
 ## Animações
 Cada tipo de pausa tem o seu emoji, que fica se mexendo na linha do técnico. Quando alguém entra ou troca de pausa, aparece uma animação grande por cerca de 2 segundos, com o nome do técnico e uma frase:
@@ -82,7 +103,7 @@ O botão **📝** do cabeçalho, ou o link do rodapé **"¿Algo falla o tienes u
    - Se o texto for longo demais para abrir direto no e-mail, o e-mail abre com o aviso "pégalo aquí con Ctrl+V", e o texto completo fica copiado.
 3. **Copiar texto** copia o relato completo, com "Para:" e "Asunto:", para colar num e-mail ou numa mensagem do Teams.
 
-**Dados técnicos.** Com a caixa marcada (o padrão), o relato leva a versão do Vigía, o navegador, o modo e o tamanho do painel, som, animações, se há filtro, os totais do Five9 (conectados, disponíveis, em pausa…) e os últimos erros do Vigía. **Nenhum nome de técnico.** O quadro mostra esses dados antes do envio, e o coordenador pode desmarcar a caixa.
+**Dados técnicos.** Com a caixa marcada (o padrão), o relato leva a versão do Vigía, o navegador, o modo e o tamanho do painel, som, animações, se há filtro, os totais do Five9 (conectados, disponíveis, em pausa…), os totais dos acordos e os últimos erros do Vigía. **Nenhum nome de técnico nem telefone.** O quadro mostra esses dados antes do envio, e o coordenador pode desmarcar a caixa.
 
 O texto escrito fica guardado ao fechar o quadro (Cerrar ou Esc) e é apagado depois de enviado ou copiado.
 
@@ -96,11 +117,24 @@ As escolhas (minimizado, som, animações, seções recolhidas, filtros, tamanho
 
 ### Distribuir ao time
 Para entregar aos coordenadores, gere o pacote em vez de copiar a pasta `extensao`:
-1. Na raiz do projeto, crie `config.local.json` com o e-mail que vai receber os relatos do 📝: `{ "feedbackEmail": "pessoa@empresa.com" }`. Esse arquivo não vai para o GitHub.
+1. Na raiz do projeto, crie `config.local.json` com o e-mail que vai receber os relatos do 📝 e, se quiser, os acordos. Esse arquivo não vai para o GitHub.
+   ```json
+   {
+     "feedbackEmail": "pessoa@empresa.com",
+     "acuerdos": [
+       { "nombre": "Cliente", "campanas": "TEXTO_DAS_CAMPANHAS", "avisoMin": 8, "limiteMin": 10 }
+     ]
+   }
+   ```
+   Campos de cada acordo:
+   - `nombre`: como o acordo aparece no painel.
+   - `campanas`: texto contido no nome das campanhas do cliente no Five9, sem diferenciar maiúsculas nem acentos. Pode ser uma lista: `["TEXTO1", "TEXTO2"]`.
+   - `avisoMin` e `limiteMin` (opcionais, padrão 8 e 10): minutos do aviso ⏰ e do aviso 🚨.
+   - `colas` (opcional): texto do nome das filas onde caem os correios de voz do cliente. Sem ele, o painel mostra os correios de voz que chegarem **depois** de ser aberto. Com ele, mostra também os do dia que já foram processados antes.
 2. Rode `ferramentas\empacotar.ps1`. Ele gera `dist\vigia-five9-{versão}\` e `dist\vigia-five9-{versão}.zip`, com o `config.js` preenchido e o guia em espanhol `LEEME.md`.
 3. Envie o `.zip` ao time. O `LEEME.md` dentro dele explica a instalação em espanhol.
 
-A pasta `dist\` também fica fora do GitHub, porque o `config.js` dela leva o e-mail.
+A pasta `dist\` também fica fora do GitHub, porque o `config.js` dela leva o e-mail e o nome dos clientes.
 
 ### Edge ou Chrome
 1. Copie a pasta `extensao`, ou descompacte o `.zip` do pacote, numa pasta fixa do computador do coordenador. O navegador carrega a extensão dessa pasta: ela não pode ser apagada nem movida depois.
@@ -122,6 +156,12 @@ Se a política da empresa bloquear o modo de desenvolvedor, a TI pode distribuir
 - Funciona só com a tela de supervisão aberta. Pode estar em segundo plano.
 - A janela sobre todas as janelas existe só no Edge, Chrome, Opera e Brave. Para ter isso em qualquer navegador seria preciso um pequeno programa para Windows.
 - **Tempo livre logo depois de abrir o painel:** se um técnico terminou um chat antes de o painel abrir, o tempo livre dele pode aparecer maior na primeira vez, porque o Five9 não registra o fim do chat. Daí em diante o Vigía acompanha e o tempo é exato.
+- **Acordos:**
+  - As chamadas são o total das campanhas do acordo. O Five9 não informa as chamadas de cada campanha por técnico, nem a lista de chamadas uma a uma.
+  - Sem `colas`, um correio de voz que chegou e foi processado antes de abrir o painel não aparece. A linha vazia diz "ninguno desde las HH:MM".
+  - "Devueltos a tiempo" conta só os correios de voz que o painel viu pendentes e depois processados. O Five9 não informa a hora em que um correio de voz foi processado.
+  - O "hoje" segue o fuso do Five9 (Madri). As horas na tela seguem o relógio do computador.
+  - O Vigía lê os 100 correios de voz mais recentes de cada fila. Numa fila com muito movimento, isso cobre alguns dias, o que basta para o dia de hoje.
 - Os emojis dependem das fontes do sistema. No Windows 10 e 11 aparecem coloridos; em sistemas antigos podem aparecer em preto e branco.
 - Se o Windows estiver com "Mostrar animações" desligado, os emojis das linhas ficam parados.
 - Depende da versão atual da tela do Five9 (v13.0.592). Uma atualização da Five9 pode exigir ajustes.

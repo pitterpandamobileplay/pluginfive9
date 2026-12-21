@@ -1,6 +1,6 @@
 # Vigía Five9, fase 1: plano de testes
 
-Versão da extensão: **0.7.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
+Versão da extensão: **0.8.0**. Como instalar: [extensao/LEIAME.md](../extensao/LEIAME.md).
 
 **Como preencher:** marque ✅ quando passar e ❌ quando falhar, e anote em **Observação** o que viu. Para os testes de canais, pausas e habilidades, combine antes com **um técnico de teste** que possa mudar de estado quando você pedir.
 
@@ -114,6 +114,24 @@ Versão da extensão: **0.7.0**. Como instalar: [extensao/LEIAME.md](../extensao
 | H9 | Rascunho | Escrever, fechar com Esc ou "Cerrar" e abrir de novo | O texto continua lá. Depois de enviar ou copiar e fechar, o quadro abre vazio | | |
 | H10 | Sem atalhos do Five9 | Escrever letras e números no quadro | Nada muda na tela do Five9 | | |
 
+## I. Acordos: chamadas e correios de voz
+Só com um pacote que traga acordos (`acuerdos` em `config.local.json`).
+
+| # | Teste | Como fazer | Esperado | ✅/❌ | Observação |
+|---|---|---|---|---|---|
+| I1 | Seção | Abrir o painel | "Acuerdo {nome}: llamadas y buzones de voz" é a primeira seção. Sem acordos no pacote, ela não aparece | | |
+| I2 | Chamadas | Comparar a linha 📞 Llamadas com "Estadísticas de campaña" do Five9 (mesmas campanhas, mesmo filtro) | Recebidas = soma de "Total de llamadas"; gestionadas e abandonadas também batem. O período aparece ao lado | | |
+| I3 | Dica do período | Com o filtro em "Hora", ler a seção. Depois mudar para Filtros → Intervalo de tiempo → «Día» | Com "Hora", aparece a dica para escolher «Día». Com «Día», a dica some e os números passam a ser do dia | | |
+| I4 | Sem correios de voz | Num momento sem correios de voz do acordo | 📭 "ninguno hoy" ou "ninguno desde las HH:MM". A pílula azul não aparece no cabeçalho | | |
+| I5 | Demonstração | No console (F12): `__vigiaFive9.demo('buzon')` | Pílula azul "1", linha 600 000 000 amarela (7 min), aviso 📼, animação e três tons subindo | | |
+| I6 | Aviso dos 8 min | Esperar uns 20 s depois de I5 | A linha fica vermelha e treme; aviso ⏰ "quedan 2 min para los 10" com quatro bipes. Some depois de 2 min | | |
+| I7 | Correio de voz real | Quando chegar um correio de voz do acordo, com o painel aberto | Em até 30 s: aviso 📼, linha com telefone, fila e tempo de espera. A pílula azul conta 1 | | |
+| I8 | Prazo real | Deixar um correio de voz real pendente | Aos 8 min o aviso ⏰, aos 10 min o aviso 🚨, e a linha pisca | | |
+| I9 | Processado | Um técnico processa o correio de voz | Aviso ✅ com quem processou e em quanto tempo; a linha vai para baixo, apagada. O resumo conta "devueltos a tiempo" | | |
+| I10 | Recarregar | Recarregar o Five9 depois de I7 | O correio de voz do dia continua na lista | | |
+| I11 | Nada muda no Five9 | Conferir o correio de voz na tela de correios de voz do Five9 | O Vigía não aceita, move nem apaga correios de voz | | |
+| I12 | Som desligado | 🔕 e repetir I5 | Aviso e animação aparecem, sem som | | |
+
 ## Problemas encontrados
 | Data/hora | Coordenador | Navegador | Teste | O que aconteceu | Print? |
 |---|---|---|---|---|---|
@@ -126,3 +144,4 @@ Versão da extensão: **0.7.0**. Como instalar: [extensao/LEIAME.md](../extensao
 - **O histórico de pausas é de cada computador** e cobre só o período em que a tela de supervisão esteve aberta.
 - **Com o painel minimizado não há animação grande**, só o aviso piscando na barra. Não cabe na barra.
 - **O navegador pode impor uma altura mínima** à janela minimizada, um pouco maior que a barra.
+- **Acordos:** as chamadas são o total das campanhas, sem divisão por técnico. Sem `colas` configuradas, correios de voz que chegaram e foram processados antes de abrir o painel não aparecem. "Devueltos a tiempo" conta só os que o painel viu pendentes.

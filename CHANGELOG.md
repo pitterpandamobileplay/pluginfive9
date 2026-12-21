@@ -2,6 +2,32 @@
 
 Versões da extensão Vigía Five9 (`extensao/`).
 
+## [0.8.0] - 2026-12-21
+### Adicionado
+- **Acordos acompanhados:** seção opcional no topo do painel, "Acuerdo {nome}: llamadas y buzones de voz", para clientes com prazo de retorno dos correios de voz. Os acordos ficam na configuração do pacote (`acuerdos` em `config.local.json`). **O nome do cliente e das campanhas nunca vão para o GitHub.**
+  - **Chamadas de entrada:** recebidas, gestionadas e abandonadas nas campanhas de entrada do acordo, somadas. O objetivo é cruzar com os tickets gerados.
+    - O período é o do filtro "Intervalo de tiempo" do Five9 e aparece ao lado dos números.
+    - Fora de «Día», uma dica explica como escolher o dia todo. O Vigía não muda o filtro.
+  - **Correios de voz do dia:** um por linha, com telefone, fila, estado, hora de chegada, tempo de espera e quem processou.
+    - O tempo de espera fica verde, depois amarelo (5 min) e vermelho (8 min). A partir de 10 min, pisca.
+    - Uma pílula azul no cabeçalho conta os pendentes.
+    - O resumo mostra quantos chegaram, quantos estão pendentes e quantos foram devolvidos a tempo.
+  - **Avisos dos correios de voz:**
+    - 📼 correio de voz novo, com animação e som próprio;
+    - ⏰ aos 8 min, "quedan 2 min";
+    - 🚨 aos 10 min, sem retorno;
+    - ✅ quando um técnico processa, com o tempo que levou.
+
+    Os minutos são configuráveis por acordo (`avisoMin`, `limiteMin`).
+  - Como as filas são compartilhadas por muitas campanhas, o Vigía lê a lista de correios de voz das filas que têm algum pendente e filtra pelas campanhas do acordo. Para ler a lista, o Five9 exige criar uma "vista" de consulta, que o Vigía apaga em seguida. **Nenhum correio de voz é alterado.**
+  - `colas` (opcional): filas onde caem os correios de voz do acordo. Com elas, o painel mostra também os processados antes de ser aberto.
+- `__vigiaFive9.demo('buzon')` mostra um correio de voz de demonstração (600 000 000), com o aviso do prazo em uns 20 segundos.
+- `__vigiaFive9.status()` mostra os acordos (campanhas, chamadas, período) e os correios de voz (do dia, pendentes, filas vigiadas, última leitura).
+- O relato do 📝 leva os totais dos acordos, sem nomes nem telefones.
+
+### Alterado
+- `ferramentas/empacotar.ps1` leva para o pacote toda a configuração de `config.local.json`, inclusive os acordos, e confere cada acordo.
+
 ## [0.7.0] - 2026-12-18
 ### Adicionado
 - **Botão 📝 para relatar falhas e sugerir melhorias**, no cabeçalho e no link do rodapé "¿Algo falla o tienes una idea? Envíanos un comentario".

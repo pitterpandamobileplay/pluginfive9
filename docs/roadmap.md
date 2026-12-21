@@ -12,6 +12,8 @@ Painel, avisos e som na tela de cada coordenador. **Não altera nada no Five9.**
 - [x] Filtros por tipo de pausa e por habilidade (0.5.0)
 - [x] Técnicos disponíveis (Listo, sem interação e com todos os canais), busca de técnico ou habilidade e habilidades de cada técnico (0.6.0)
 - [x] Botão 📝 para os coordenadores relatarem falhas e sugerirem melhorias por e-mail, e pacote `.zip` com guia em espanhol (0.7.0)
+- [x] Acordos: chamadas de entrada do dia e correios de voz das campanhas de um cliente, com avisos aos 8 e aos 10 minutos para o retorno (0.8.0)
+- [ ] Acordos: configurar `colas` com as filas onde caem os correios de voz de cada cliente
 - [ ] **Executar o [plano de testes](fase1-plano-de-testes.md) com os coordenadores**
 - [ ] Definir a forma de distribuição definitiva: modo desenvolvedor (usado no primeiro modelo, 0.7.0), política da TI ou loja privada
 

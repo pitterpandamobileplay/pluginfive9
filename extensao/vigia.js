@@ -3,15 +3,19 @@
  * Roda dentro da página "Supervisor de Escritorio Plus", na sessão do coordenador logado, e avisa:
  *   1. técnicos em Listo com algum canal desligado;
  *   2. técnicos que entram, trocam ou saem de pausa (com som, animação e o tempo de cada pausa);
- *   3. técnicos logados com habilidades inativas.
+ *   3. técnicos logados com habilidades inativas;
+ *   4. acordos configurados (config.js): chamadas de entrada das campanhas do acordo e os correios de voz
+ *      delas, com aviso antes do prazo de retorno.
  * O painel pode ser minimizado e destacado numa janela própria:
  *   - Chrome, Edge, Opera, Brave: janela flutuante que fica sobre todas as janelas (Document Picture-in-Picture);
  *   - outros navegadores (ex.: Firefox): janela comum separada (pop-up).
- * Nada é alterado no Five9: a única chamada de rede é a leitura dos nomes dos motivos de pausa.
+ * Nada é alterado no Five9. Chamadas de rede próprias: leitura dos motivos de pausa, das campanhas e das
+ * habilidades (GET) e, só com acordos configurados, a lista de correios de voz das filas com correio de voz
+ * esperando: o Five9 exige criar uma "vista" de consulta (POST), que é apagada logo depois (DELETE).
  */
 (function () {
   'use strict';
-  var VERSION = '0.7.0';
+  var VERSION = '0.8.0';
   if (window.__vigiaFive9) {
     if (window.__vigiaFive9.version === VERSION) return;
     if (typeof window.__vigiaFive9.stop === 'function') window.__vigiaFive9.stop();
@@ -21,6 +25,16 @@
   var CONF = window.__vigiaFive9Config || {};
   var FEEDBACK_EMAIL = String(CONF.feedbackEmail || '').trim();
   if (!/^[^@\s?&]+@[^@\s?&]+\.[^@\s?&]+$/.test(FEEDBACK_EMAIL)) FEEDBACK_EMAIL = '';
+  // Acordos acompanhados: { nombre, campanas: texto (ou lista) contido no nome das campanhas, avisoMin, limiteMin }.
+  // O nome do cliente fica só na configuração do pacote, nunca no código.
+  var ACUERDOS = (Array.isArray(CONF.acuerdos) ? CONF.acuerdos : []).map(function (a) {
+    var pats = [].concat((a && a.campanas) || []).map(function (s) { return norm(String(s).trim()); }).filter(Boolean);
+    if (!pats.length) return null;
+    var aviso = +a.avisoMin > 0 ? +a.avisoMin : 8, limite = +a.limiteMin > 0 ? +a.limiteMin : 10;
+    // colas (opcional): texto do nome das filas onde caem os correios de voz do acordo; lidas ao abrir o painel
+    var colas = [].concat(a.colas || []).map(function (s) { return norm(String(s).trim()); }).filter(Boolean);
+    return { nombre: String(a.nombre || a.campanas).trim(), pats: pats, colas: colas, avisoMin: Math.min(aviso, limite), limiteMin: limite, campaigns: [], campaignIds: {} };
+  }).filter(Boolean);
 
   var CFG = {
     pollMs: 3000,              // intervalo de leitura do estado em memória
@@ -34,7 +48,12 @@
     burstMs: 2600,             // duração de cada animação grande
     burstQueueMax: 4,          // animações em espera (as mais antigas são descartadas)
     tickerMs: 8000,            // tempo do aviso na barra quando minimizado
-    monitoredChannels: ['CALL', 'VOICE_MAIL', 'CHAT', 'EMAIL']
+    monitoredChannels: ['CALL', 'VOICE_MAIL', 'CHAT', 'EMAIL'],
+    catalogRefreshMs: 30 * 60 * 1000,   // recarga da lista de campanhas e habilidades (acordos)
+    vmPollMs: 30000,           // releitura das filas com correio de voz esperando
+    vmMinGapMs: 10000,         // intervalo mínimo entre leituras quando os contadores mudam
+    vmViewLimit: 100,          // correios de voz mais recentes lidos por fila
+    vmWarnColorMin: 5          // a partir daqui o tempo de espera fica amarelo
   };
   var CH_LABEL = { CALL: 'Voz', VOICE_MAIL: 'Correo de voz', CHAT: 'Chat', EMAIL: 'Correo electrónico' };
   var OFFLINE_STATES = ['LOGGED_OUT', 'UNDEFINED'];
@@ -96,6 +115,14 @@
     seen: {},               // chave de linha -> marcado como visto pelo coordenador
     history: [],            // pausas encerradas hoje
     historyKey: null,
+    catalog: { campaigns: [], skills: {}, loadedAt: 0, loading: false, ready: false, error: null },
+    acuerdos: [],           // última leitura das chamadas de cada acordo
+    tz: null,               // fuso do Five9 (filtro de estatísticas), para o "hoje" dos acordos
+    vm: {                   // correios de voz dos acordos, só de hoje
+      items: {},            // id -> { ac, number, created, state, userId, skillId, sawOpen, doneAt, warnAviso, warnLimit }
+      watch: [], watchKey: null,   // filas onde já apareceu correio de voz de um acordo hoje (só os ids)
+      sig: null, lastPollAt: 0, lastOkAt: 0, polling: false, firstPoll: true, baseline: false, error: null
+    },
     unloading: false,
     ui: loadJson(LS_UI, {})
   };
@@ -106,6 +133,7 @@
   var audioCtx = null, lastSoundAt = 0;
   var burstQueue = [], burstBusy = false, burstT = null, tickerT = null;
   var host, shadow, els = {};
+  var stopped = false;
 
   // ---------- utilidades ----------
   function loadJson(key, dflt) {
@@ -304,6 +332,344 @@
     return h.nk === 'ready' ? 'Listo' : 'Desconectado';
   }
 
+  // ---------- acordos: chamadas de entrada e correios de voz das campanhas configuradas ----------
+  var RANGE_ES = { ROLLING_HOUR: 'última hora', CURRENT_DAY: 'hoy', CURRENT_SHIFT: 'turno actual', CURRENT_WEEK: 'esta semana', CURRENT_MONTH: 'este mes', LIFETIME: 'desde siempre' };
+  var VM_STATE_ES = { QUEUED: 'En cola', ACCEPTED: 'Aceptado', PROCESSED: 'Procesado', DELETED: 'Borrado', MOVED: 'Fuera de la cola' };
+  var VM_OPEN = { QUEUED: true, ACCEPTED: true };
+  var LS_VM = 'vigiaFive9.vm.';
+
+  function statValues(f, type) {
+    var m = f.S.Stats().get(type);
+    var v = m && m.get('values');
+    var a = v && v.toJSON ? v.toJSON() : v;
+    return Array.isArray(a) ? a : (a ? Object.keys(a).map(function (k) { return a[k]; }) : []);
+  }
+
+  // Meia-noite no fuso do Five9 (o mesmo do "Día" das estatísticas); sem ele, no fuso do computador.
+  function dayStart() {
+    var now = new Date();
+    if (mem.tz) {
+      try {
+        var p = {};
+        new Intl.DateTimeFormat('en-US', { timeZone: mem.tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+          .formatToParts(now).forEach(function (x) { p[x.type] = +x.value; });
+        return now.getTime() - (((p.hour % 24) * 3600 + p.minute * 60 + p.second) * 1000 + now.getMilliseconds());
+      } catch (e) { /* fuso desconhecido */ }
+    }
+    now.setHours(0, 0, 0, 0);
+    return now.getTime();
+  }
+  function fmtMin(ms) { var m = Math.round(ms / 60000); return m < 1 ? 'menos de 1 min' : m + ' min'; }
+  function fmtPhone(n) {
+    var raw = String(n || '').trim(), d = raw.replace(/\D/g, ''), pre = '';
+    if (d.length === 11 && d.indexOf('34') === 0) { pre = '+34 '; d = d.slice(2); }
+    return d.length === 9 ? pre + d.slice(0, 3) + ' ' + d.slice(3, 6) + ' ' + d.slice(6) : (raw || 'número oculto');
+  }
+  function skillName(id) { return id === 'demo' ? 'cola de demostración' : (mem.catalog.skills[id] || 'cola ' + id); }
+  function vmWho(it) {
+    var cfg = mem.lastSnap && mem.lastSnap.cfg;
+    return it.userId && cfg && cfg[it.userId] ? agentName(cfg[it.userId], it.userId) : null;
+  }
+
+  // Campanhas e habilidades do domínio (GET). As campanhas de cada acordo são as que têm o texto
+  // configurado no nome, sem diferenciar maiúsculas nem acentos.
+  function loadCatalog(C) {
+    var cat = mem.catalog;
+    if (cat.loading || Date.now() - cat.loadedAt < CFG.catalogRefreshMs) return;
+    cat.loading = true;
+    var get = function (what) {
+      return fetch('/supsvcs/rs/svc/orgs/' + C.TenantId + '/' + what, { headers: { Accept: 'application/json' } })
+        .then(function (r) { if (!r.ok) throw new Error(what + ' HTTP ' + r.status); return r.json(); });
+    };
+    Promise.all([get('campaigns'), get('skills')]).then(function (res) {
+      var skills = {};
+      (res[1] || []).forEach(function (s) { skills[String(s.id)] = String(s.name || s.id); });
+      cat.skills = skills;
+      cat.fixedSkills = Object.keys(skills).filter(function (id) {
+        var n = norm(skills[id]);
+        return ACUERDOS.some(function (ac) { return ac.colas.some(function (p) { return n.indexOf(p) >= 0; }); });
+      });
+      ACUERDOS.forEach(function (ac) {
+        ac.campaigns = (res[0] || []).filter(function (c) {
+          var n = norm(c.name);
+          return ac.pats.some(function (p) { return n.indexOf(p) >= 0; });
+        }).map(function (c) { return { id: String(c.id), name: String(c.name), type: String(c.type || '') }; });
+        ac.campaignIds = {};
+        ac.campaigns.forEach(function (c) { ac.campaignIds[c.id] = true; });
+      });
+      cat.loadedAt = Date.now(); cat.ready = true; cat.error = null;
+    }).catch(function (e) {
+      cat.error = String((e && e.message) || e);
+      cat.loadedAt = Date.now() - CFG.catalogRefreshMs + 60000;   // tenta de novo em 1 minuto
+    }).then(function () { cat.loading = false; });
+  }
+
+  function acuerdoOfCampaign(cid) {
+    for (var i = 0; i < ACUERDOS.length; i++) { if (ACUERDOS[i].campaignIds[String(cid)]) return i; }
+    return -1;
+  }
+
+  // Chamadas de entrada: estatísticas em tempo real das campanhas INBOUND do acordo. O período é o
+  // "Intervalo de tiempo" escolhido pelo coordenador nos filtros do Five9 (Hora, Día, Turno…).
+  function readAcuerdos(f) {
+    var range = '';
+    try {
+      var fs = f.S.StatsFilterSettings();
+      range = String(fs.get('range') || '');
+      mem.tz = fs.get('timeZoneID') || mem.tz;
+    } catch (e) { /* sem filtro */ }
+    var stats = {};
+    statValues(f, 'INBOUND_CAMPAIGN_STATISTICS').forEach(function (v) { stats[String(v.id)] = v; });
+    return ACUERDOS.map(function (ac) {
+      var c = { n: 0, total: 0, handled: 0, abandoned: 0, connected: 0, ivr: 0, names: [] };
+      ac.campaigns.forEach(function (cp) {
+        if (cp.type !== 'INBOUND') return;
+        c.n++; c.names.push(cp.name);
+        var v = stats[cp.id];
+        if (!v) return;
+        c.total += +v.totalCallsCount || 0;
+        c.handled += +v.handledCallsCount || 0;
+        c.abandoned += +v.abandonedCallsCount || 0;
+        c.connected += +v.connectedCallsCount || 0;
+        c.ivr += (+v.finishedInIVRSuccessCallsCount || 0) + (+v.finishedInIVRErrorCallsCount || 0);
+      });
+      return { ac: ac, range: range, calls: c };
+    });
+  }
+
+  // Requisição com os mesmos cabeçalhos que a página usa (dataAdapter do Five9).
+  function vmAjax(type, url, data) {
+    var defs = window.require && window.require.s && window.require.s.contexts._.defined;
+    var api = defs && defs.dataAdapter && defs.dataAdapter.API;
+    var jq = window.jQuery || window.$;
+    if (!api || !jq || !window.Five9 || !window.Five9.Properties) return Promise.reject(new Error('sin acceso a la API de la página'));
+    var o = { type: type, url: url, cache: false };
+    if (data) { o.dataType = 'json'; o.contentType = 'application/json; charset=utf-8'; o.data = JSON.stringify(data); }
+    api.addF9Headers(o, type, url);
+    return new Promise(function (res, rej) {
+      jq.ajax(o).done(res).fail(function (x) { rej(new Error(type + ' HTTP ' + (x && x.status))); });
+    });
+  }
+
+  // Lista de correios de voz de uma fila, como a aba "Correos de voz" do Five9: cria uma vista de consulta,
+  // lê a primeira página (os mais recentes) e apaga a vista. Nenhum correio de voz é alterado.
+  function readSkillVoicemails(C, skillId) {
+    var base = window.Five9.Properties.getHost() + '/supervisors/' + C.SupervisorId + '/skills/' + skillId + '/voicemail_views';
+    return vmAjax('POST', base, { limit: CFG.vmViewLimit, sortField: 'CREATED', ascending: false, states: ['QUEUED', 'ACCEPTED', 'PROCESSED', 'DELETED'] })
+      .then(function (view) {
+        if (view && view.id) vmAjax('DELETE', base + '/' + view.id).catch(function () { /* a vista expira sozinha */ });
+        return (view && view.records) || [];
+      });
+  }
+
+  function ensureVmDay(C) {
+    // por coordenador, dia e configuração dos acordos (outra configuração não herda as filas)
+    var vm = mem.vm, key = LS_VM + C.SupervisorId + '.' + dayStart() + '.' + ACUERDOS.map(function (a) { return a.pats.join('+'); }).join('|');
+    if (vm.watchKey === key) return;
+    vm.watchKey = key;
+    vm.watch = loadJson(key, []);
+    vm.items = {}; vm.firstPoll = true; vm.baseline = false; vm.sig = null; vm.since = 0;
+    try {   // apaga as listas de dias anteriores
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf(LS_VM) === 0 && k !== key) localStorage.removeItem(k); });
+    } catch (e) { /* ignore */ }
+  }
+
+  // Filas com correio de voz esperando ou em andamento, pelos contadores em tempo real (ACD_STATUS).
+  function vmPendingSkills(f) {
+    var out = {};
+    statValues(f, 'ACD_STATUS').forEach(function (v) {
+      var n = (+v.voicemailsInQueue || 0) + (+v.voicemailsInProgress || 0);
+      if (n > 0) out[String(v.id)] = n;
+    });
+    return out;
+  }
+
+  function vmOpenItems(withDemo) {
+    var vm = mem.vm;
+    return Object.keys(vm.items).map(function (id) { return vm.items[id]; })
+      .filter(function (it) { return VM_OPEN[it.state] && (withDemo || !it.demo); });
+  }
+
+  // Só lê filas quando há motivo: alguma fila com correio de voz pendente ou um correio de voz de acordo em aberto.
+  function maybePollVoicemails(f) {
+    var vm = mem.vm;
+    if (!mem.catalog.ready || vm.polling) return;
+    ensureVmDay(f.C);
+    var pending = vmPendingSkills(f);
+    var sig = JSON.stringify(pending), now = Date.now();
+    var open = vmOpenItems(false);
+    var changed = sig !== vm.sig && now - vm.lastPollAt >= CFG.vmMinGapMs;
+    var due = now - vm.lastPollAt >= CFG.vmPollMs && (open.length || Object.keys(pending).length);
+    if (!vm.firstPoll && !changed && !due) return;
+    vm.sig = sig;
+    vm.lastPollAt = now;
+    var skills = Object.keys(pending);
+    open.forEach(function (it) { if (skills.indexOf(it.skillId) < 0) skills.push(it.skillId); });
+    if (vm.firstPoll) {   // reconstrói o dia ao abrir: filas configuradas e filas onde já houve correio de voz do acordo hoje
+      if (!vm.since) vm.since = now;
+      vm.fullDay = !!(mem.catalog.fixedSkills || []).length;
+      (mem.catalog.fixedSkills || []).concat(vm.watch).forEach(function (s) { if (skills.indexOf(s) < 0) skills.push(s); });
+    }
+    if (!skills.length) { vm.firstPoll = false; vm.baseline = true; vm.lastOkAt = now; vm.error = null; return; }
+    vm.polling = true;
+    var C = f.C, found = {}, errors = [], chain = Promise.resolve();
+    skills.forEach(function (sid) {
+      chain = chain.then(function () {
+        if (stopped) return null;
+        return readSkillVoicemails(C, sid).then(function (recs) { found[sid] = recs; }, function (e) { errors.push(e.message); });
+      });
+    });
+    chain.then(function () {
+      if (stopped) return;
+      mergeVoicemails(found);
+      vm.error = errors.length ? errors[0] : null;
+      vm.lastOkAt = Date.now();
+    }).catch(function (e) { vm.error = String((e && e.message) || e); })
+      .then(function () {
+        vm.polling = false; vm.firstPoll = false; vm.baseline = true;
+        if (!stopped) safeTick();
+      });
+  }
+
+  function mergeVoicemails(found) {
+    var vm = mem.vm, now = Date.now(), start = dayStart();
+    Object.keys(found).forEach(function (sid) {
+      var listed = {};
+      found[sid].forEach(function (r) {
+        var ac = acuerdoOfCampaign(r.campaignId);
+        if (ac < 0 || !(r.created >= start)) return;
+        var id = String(r.id);
+        listed[id] = true;
+        var it = vm.items[id];
+        if (!it) {
+          it = vm.items[id] = { id: id, ac: ac, number: String(r.number || ''), created: r.created, skillId: sid, state: null, sawOpen: false };
+          if (vm.watch.indexOf(sid) < 0) { vm.watch.push(sid); saveJson(vm.watchKey, vm.watch); }
+          if (vm.baseline && VM_OPEN[r.state]) vmEvent('new', it);
+        }
+        var prev = it.state;
+        it.state = r.state;
+        it.skillId = sid;
+        if (r.userId != null) it.userId = String(r.userId);
+        if (VM_OPEN[r.state]) it.sawOpen = true;
+        if (prev && VM_OPEN[prev] && !VM_OPEN[r.state]) { it.doneAt = now; vmEvent('done', it); }
+      });
+      // Aberto desta fila que sumiu da lista: foi passado para outra fila ou para um técnico.
+      Object.keys(vm.items).forEach(function (id) {
+        var it = vm.items[id];
+        if (it.skillId === sid && VM_OPEN[it.state] && !listed[id] && !it.demo) { it.state = 'MOVED'; it.doneAt = now; }
+      });
+    });
+  }
+
+  // Prazo de retorno: aviso em avisoMin e alerta em limiteMin, uma vez por correio de voz (por carga da página).
+  function checkVoicemailTimers() {
+    var now = Date.now();
+    vmOpenItems(true).forEach(function (it) {
+      var ac = ACUERDOS[it.ac], age = now - it.created;
+      if (!ac) return;
+      if (age >= ac.limiteMin * 60000) {
+        if (!it.warnLimit) { it.warnLimit = it.warnAviso = true; vmEvent('limit', it); }
+      } else if (age >= ac.avisoMin * 60000 && !it.warnAviso) {
+        it.warnAviso = true; vmEvent('aviso', it);
+      }
+    });
+  }
+
+  function vmEvent(kind, it) {
+    var ac = ACUERDOS[it.ac] || { nombre: '', limiteMin: 10 };
+    var num = fmtPhone(it.number) + (it.demo ? ' (demostración)' : '');
+    var age = Math.floor((Date.now() - it.created) / 60000);
+    if (kind === 'new') {
+      toast('vm', '📼 Nuevo buzón de voz ' + ac.nombre + ': ' + num + ' · ' + skillName(it.skillId));
+      burst('📼', ac.nombre + ' · ¡Buzón de voz!', ['📼', '📞', '⏰']);
+      ticker('📼 ' + ac.nombre + ' · ' + num);
+      playSound('vm');
+    } else if (kind === 'aviso') {
+      var left = Math.max(0, ac.limiteMin - age);
+      toast('vmwarn', '⏰ Buzón de voz ' + ac.nombre + ' esperando ' + age + ' min: ' + num + ' · ' + (left ? 'quedan ' + left + ' min para los ' + ac.limiteMin : 'llega a los ' + ac.limiteMin + ' min'));
+      burst('⏰', ac.nombre + ' · ' + num + ' · ' + age + ' min', ['⏰', '📼']);
+      ticker('⏰ ' + ac.nombre + ' · ' + num + ' · ' + age + ' min');
+      playSound('urgent');
+    } else if (kind === 'limit') {
+      toast('vmlate', '🚨 Buzón de voz ' + ac.nombre + ' sin devolver desde hace ' + age + ' min: ' + num);
+      burst('🚨', ac.nombre + ' · ' + num + ' · ' + age + ' min', ['🚨', '📞']);
+      ticker('🚨 ' + ac.nombre + ' · ' + num);
+      playSound('urgent');
+    } else if (kind === 'done') {
+      var who = vmWho(it);
+      toast('info', (it.state === 'PROCESSED' ? '✅ ' : '🗑️ ') + 'Buzón de voz ' + ac.nombre + ' ' + num + ': ' + (VM_STATE_ES[it.state] || it.state).toLowerCase() +
+        (who ? ' por ' + who : '') + ' ' + fmtMin(it.doneAt - it.created) + ' después de llegar');
+    }
+  }
+
+  // Linhas da seção do acordo: chamadas, dica do período e os correios de voz de hoje.
+  function acuerdoRows() {
+    var now = Date.now(), rows = [], multi = ACUERDOS.length > 1, vm = mem.vm, start = dayStart();
+    mem.acuerdos.forEach(function (a, i) {
+      var c = a.calls, pre = multi ? a.ac.nombre + ': ' : '';
+      if (!mem.catalog.ready) {
+        rows.push({ key: 'a|' + i + '|load', emoji: '⏳', name: pre + 'Llamadas', detail: mem.catalog.error ? 'no se pudieron leer las campañas (' + mem.catalog.error + ')' : 'cargando las campañas…' });
+        return;
+      }
+      if (!c.n) {
+        rows.push({ key: 'a|' + i + '|nocamp', emoji: '⚠️', name: pre + 'Llamadas', detail: 'ninguna campaña entrante con «' + a.ac.pats.join('», «') + '» en el nombre' });
+        return;
+      }
+      var per = RANGE_ES[a.range] || 'periodo del filtro de Five9';
+      rows.push({
+        key: 'a|' + i + '|calls', emoji: '📞', name: pre + 'Llamadas', time: per, cls: 'wrap',
+        detail: c.total + ' recibidas · ' + c.handled + ' gestionadas · ' + c.abandoned + ' abandonadas',
+        tip: 'Periodo: ' + per + ' (filtro «Intervalo de tiempo» de Five9)\nRecibidas: total de llamadas de la campaña\nGestionadas: atendidas por técnicos o resueltas en el IVR\n' +
+          'Conectadas: ' + c.connected + ' · Completadas en el IVR: ' + c.ivr + '\nCampañas: ' + c.names.join(', ')
+      });
+      if (i === 0 && a.range && a.range !== 'CURRENT_DAY') {
+        rows.push({
+          key: 'a|range', emoji: 'ℹ️', name: '', cls: 'hint',
+          detail: 'Para ver el día completo, en Five9 elige Filtros → Intervalo de tiempo → «Día».',
+          tip: 'El filtro está en «' + per + '». Cambiarlo afecta también a las demás estadísticas de tu pantalla de Five9.'
+        });
+      }
+    });
+    var items = Object.keys(vm.items).map(function (id) { return vm.items[id]; }).filter(function (it) { return it.created >= start || it.demo; });
+    var open = items.filter(function (it) { return VM_OPEN[it.state]; }).sort(function (a, b) { return a.created - b.created; });
+    var done = items.filter(function (it) { return !VM_OPEN[it.state]; }).sort(function (a, b) { return b.created - a.created; });
+    var checked = vm.lastOkAt ? 'revisado a las ' + new Date(vm.lastOkAt).toLocaleTimeString('es-ES') : '';
+    if (!items.length) {
+      // Sem filas configuradas, só se sabe o que chegou desde que o painel abriu (ou de filas já vistas hoje).
+      var none = vm.fullDay || vm.watch.length ? 'ninguno hoy' : 'ninguno desde las ' + fmtClock(vm.since || now);
+      rows.push({
+        key: 'v|none', emoji: '📭', name: 'Buzones de voz',
+        detail: vm.error ? 'no se pudieron leer (' + vm.error + ')' : (vm.firstPoll ? 'revisando…' : none),
+        tip: checked + (checked ? '. ' : '') + 'Se revisan las colas con buzones de voz esperando' +
+          (vm.fullDay ? ' y las colas configuradas del acuerdo.' : '. Los que llegaron y se procesaron antes de abrir el panel no aparecen.')
+      });
+      return rows;
+    }
+    var inTime = done.filter(function (it) { return it.state === 'PROCESSED' && it.sawOpen && it.doneAt && it.doneAt - it.created <= (ACUERDOS[it.ac] || {}).limiteMin * 60000; }).length;
+    var measured = done.filter(function (it) { return it.state === 'PROCESSED' && it.sawOpen && it.doneAt; }).length;
+    rows.push({
+      key: 'v|sum', emoji: '📼', name: 'Buzones de voz hoy: ' + items.length,
+      detail: open.length + ' pendiente' + (open.length === 1 ? '' : 's') + (measured ? ' · ' + inTime + ' de ' + measured + ' devueltos a tiempo' : ''),
+      tip: checked + (vm.error ? '\nÚltimo error: ' + vm.error : '') + '\n«A tiempo»: procesados dentro del plazo, medidos mientras el panel estaba abierto.'
+    });
+    open.concat(done).forEach(function (it) {
+      var ac = ACUERDOS[it.ac] || { avisoMin: 8, limiteMin: 10, nombre: '' };
+      var isOpen = !!VM_OPEN[it.state], age = now - it.created, who = vmWho(it);
+      var lvl = !isOpen ? 'vm-done' : age >= ac.limiteMin * 60000 ? 'vm-late vm-over' : age >= ac.avisoMin * 60000 ? 'vm-late' : age >= CFG.vmWarnColorMin * 60000 ? 'vm-warn' : 'vm-ok';
+      var emoji = isOpen ? '📼' : it.state === 'PROCESSED' ? '✅' : it.state === 'DELETED' ? '🗑️' : '↪️';
+      var st = VM_STATE_ES[it.state] || it.state;
+      rows.push({
+        key: 'v|' + it.id + '|' + it.state, emoji: emoji, anim: isOpen && age >= ac.avisoMin * 60000 ? 'shake' : null, cls: lvl,
+        name: fmtPhone(it.number) + (multi ? ' · ' + ac.nombre : '') + (it.demo ? ' (demo)' : ''),
+        detail: st + (who ? ' por ' + who : '') + ' · llegó a las ' + fmtClock(it.created),
+        time: isOpen ? fmtElapsed(age) : (it.sawOpen && it.doneAt ? 'en ' + fmtMin(it.doneAt - it.created) : ''),
+        tip: 'Cola: ' + skillName(it.skillId) + '\nLlegó: ' + new Date(it.created).toLocaleTimeString('es-ES') +
+          (isOpen ? '\nAviso a los ' + ac.avisoMin + ' min; plazo de ' + ac.limiteMin + ' min' : (it.doneAt && it.sawOpen ? '\n' + st + ' a las ' + fmtClock(it.doneAt) : '\nYa estaba ' + st.toLowerCase() + ' al abrir el panel'))
+      });
+    });
+    return rows;
+  }
+
   // ---------- avisos (só em mudanças, depois da primeira leitura) ----------
   function raiseEvents(snap) {
     var sound = null;
@@ -401,6 +767,12 @@
     if (type === 'plop') {          // WC: "plop… plop"
       tone(t, 900, 120, 0.24, 0.45);
       tone(t + 0.3, 650, 90, 0.22, 0.35);
+    } else if (type === 'vm') {     // correio de voz novo: três tons subindo
+      tone(t, 660, 660, 0.14, 0.3);
+      tone(t + 0.16, 880, 880, 0.14, 0.3);
+      tone(t + 0.32, 1175, 1175, 0.22, 0.32);
+    } else if (type === 'urgent') { // prazo do correio de voz: quatro bipes agudos
+      for (var i = 0; i < 4; i++) tone(t + i * 0.18, 1320, 1320, 0.1, 0.32);
     } else {                        // aviso padrão: dois tons
       tone(t, 880, 880, 0.18, 0.3);
       tone(t + 0.2, 660, 660, 0.18, 0.3);
@@ -496,8 +868,9 @@
     '.panel.min.ticking .title{display:none}',
     '@keyframes flash{50%{opacity:.25}}',
     '.pill{flex-shrink:0;min-width:22px;padding:1px 7px;border-radius:10px;text-align:center;font-weight:600}',
-    '.p-canal{background:#e5534b;color:#fff}.p-libre{background:#2ea043;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidad{background:#6e7bf2;color:#fff}.p-historial{background:#3d4b5c;color:#e6edf3}',
+    '.p-canal{background:#e5534b;color:#fff}.p-libre{background:#2ea043;color:#fff}.p-pausa{background:#d29922;color:#111}.p-habilidad{background:#6e7bf2;color:#fff}.p-historial{background:#3d4b5c;color:#e6edf3}.p-acuerdo{background:#1f9fb4;color:#fff}',
     '.zero{background:#2f3d4c;color:#8fa3b8}',
+    '.pill.hide{display:none}',
     '.hbtn{flex-shrink:0;cursor:pointer;padding:2px 3px;font-size:14px;line-height:1;color:#c9d6e3;opacity:.85;border-radius:4px}',
     '.hbtn:hover{opacity:1;background:#2f3d4c}',
     '.hbtn.pulse{background:#1f6feb;color:#fff;opacity:1;animation:pulse 1.4s ease-in-out infinite}',
@@ -517,7 +890,14 @@
     '.row .n,.res .n{font-weight:600;white-space:nowrap}',
     '.row .d,.res .d{flex:1;color:#c9d6e3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.row .t,.res .t{color:#8fa3b8;font-variant-numeric:tabular-nums;white-space:nowrap}',
-    '.r-canal{border-left-color:#e5534b}.r-libre{border-left-color:#2ea043}.r-pausa{border-left-color:#d29922}.r-habilidad{border-left-color:#6e7bf2}.r-historial{border-left-color:#8fa3b8}',
+    '.r-canal{border-left-color:#e5534b}.r-libre{border-left-color:#2ea043}.r-pausa{border-left-color:#d29922}.r-habilidad{border-left-color:#6e7bf2}.r-historial{border-left-color:#8fa3b8}.r-acuerdo{border-left-color:#1f9fb4}',
+    '.row.vm-ok{border-left-color:#2ea043}.row.vm-ok .t{color:#7ee787}',
+    '.row.vm-warn{border-left-color:#d29922}.row.vm-warn .t{color:#ffd866;font-weight:600}',
+    '.row.vm-late{border-left-color:#e5534b;background:rgba(229,83,75,.12)}.row.vm-late .t{color:#ff7b72;font-weight:700}',
+    '.row.vm-over .t{animation:flash 1s ease-in-out infinite}',
+    '.row.vm-done{opacity:.7}',
+    '.row.hint{cursor:default;border-left-color:transparent}.row.hint .d{white-space:normal;color:#8fa3b8;font-size:11px}',
+    '.row.wrap .d{white-space:normal}',
     '.search{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;padding:6px 10px;background:#16202b;border-bottom:1px solid #2f3d4c}',
     '.search input{flex:1;min-width:0;background:#1f2b38;color:#e6edf3;border:1px solid #2f3d4c;border-radius:4px;padding:5px 8px;font-size:12px;outline:none}',
     '.search input:focus{border-color:#1f6feb}',
@@ -601,7 +981,8 @@
     '.panel.float.min ~ .toasts{display:none}',
     '.toast{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;background:#1f2b38;color:#e6edf3;border:1px solid #2f3d4c;border-left-width:4px;border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.4);font-size:12px}',
     '.toast .x{margin-left:auto;cursor:pointer;color:#8fa3b8}',
-    '.t-canal{border-left-color:#e5534b}.t-pausa{border-left-color:#d29922}.t-habilidad{border-left-color:#6e7bf2}.t-info{border-left-color:#8fa3b8}'
+    '.t-canal{border-left-color:#e5534b}.t-pausa{border-left-color:#d29922}.t-habilidad{border-left-color:#6e7bf2}.t-info{border-left-color:#8fa3b8}',
+    '.t-vm{border-left-color:#1f9fb4}.t-vmwarn{border-left-color:#d29922;background:#3a2f12}.t-vmlate{border-left-color:#e5534b;background:#3a1d1d}'
   ].join('\n');
 
   // filter: 'chips' = um botão por grupo (poucos grupos); 'select' = lista suspensa (muitos grupos, nomes longos)
@@ -612,6 +993,14 @@
     { kind: 'historial', title: 'Pausas finalizadas hoy', pill: false },
     { kind: 'habilidad', title: 'Con habilidades inactivas', pill: true, filter: 'select' }
   ];
+  // Acordos configurados: seção no topo, com a pílula dos correios de voz pendentes (só aparece quando há).
+  if (ACUERDOS.length) {
+    SECTIONS.unshift({
+      kind: 'acuerdo', pill: true,
+      title: 'Acuerdo ' + ACUERDOS.map(function (a) { return a.nombre; }).join(', ') + ': llamadas y buzones de voz',
+      pillTitle: 'Buzones de voz pendientes · acuerdo ' + ACUERDOS.map(function (a) { return a.nombre; }).join(', ')
+    });
+  }
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -643,7 +1032,7 @@
     els.pills = {};
     SECTIONS.forEach(function (s) {
       if (!s.pill) return;
-      var p = el('span', 'pill zero', '0'); p.title = s.title; els.pills[s.kind] = p; head.appendChild(p);
+      var p = el('span', 'pill zero', '0'); p.title = s.pillTitle || s.title; els.pills[s.kind] = p; head.appendChild(p);
     });
     els.animBtn = headButton('anim', function () {
       mem.ui.noAnim = !mem.ui.noAnim; saveUi();
@@ -951,6 +1340,12 @@
         : 'Five9: sin datos todavía',
       'Errores recientes: ' + (mem.errors.length ? mem.errors.map(function (e) { return fmtClock(e.at) + ' ' + e.msg; }).join(' | ') : 'ninguno')
     ];
+    if (ACUERDOS.length) {   // só números: sem nomes de cliente, campanha nem telefones
+      lines.splice(4, 0, 'Acuerdos: ' + ACUERDOS.length + ' · campañas encontradas ' + ACUERDOS.map(function (a) { return a.campaigns.length; }).join('/') +
+        ' · buzones de voz hoy ' + Object.keys(mem.vm.items).length + ' (pendientes ' + vmOpenItems(false).length + ')' +
+        (mem.vm.lastOkAt ? ' · revisado ' + new Date(mem.vm.lastOkAt).toLocaleTimeString('es-ES') : '') +
+        (mem.vm.error || mem.catalog.error ? ' · error: ' + (mem.vm.error || mem.catalog.error) : ''));
+    }
     return lines.join('\n');
   }
 
@@ -1021,7 +1416,8 @@
     els.animBtn.textContent = mem.ui.noAnim ? '💤' : '✨';
     els.animBtn.title = mem.ui.noAnim ? 'Animaciones desactivadas: clic para activarlas' : 'Animaciones activadas: clic para desactivarlas';
     els.soundBtn.textContent = mem.ui.mute ? '🔕' : '🔔';
-    els.soundBtn.title = mem.ui.mute ? 'Sonido desactivado: clic para activarlo' : 'Sonido activado (pausas): clic para silenciar';
+    els.soundBtn.title = mem.ui.mute ? 'Sonido desactivado: clic para activarlo'
+      : 'Sonido activado (pausas' + (ACUERDOS.length ? ' y buzones de voz' : '') + '): clic para silenciar';
     els.minBtn.textContent = mem.ui.min ? '▢' : '—';
     els.minBtn.title = mem.ui.min ? 'Restaurar' : 'Minimizar';
     els.floatBtn.textContent = floatWin ? '↩' : '⧉';
@@ -1165,26 +1561,29 @@
       habilidad: snap.skills.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (s) {
         var names = s.skills.map(String).filter(function (n, i, a) { return a.indexOf(n) === i; });
         return { id: s.id, key: 's|' + s.id + '|' + s.key, emoji: '🧩', name: s.name, detail: s.skills.length + ' inactiva(s): ' + s.skills.join(', '), tip: s.skills.join('\n'), groups: names };
-      })
+      }),
+      acuerdo: ACUERDOS.length ? acuerdoRows() : []
     };
     SECTIONS.forEach(function (s) {
       var list = els.lists[s.kind];
       var allItems = rows[s.kind];
       var items = filterRows(s.kind, allItems);
       var filtered = items !== allItems;
-      var countClass = allItems.length ? 'p-' + s.kind : 'zero';
+      // acordo: o número é o de correios de voz pendentes (as linhas incluem chamadas e resumo)
+      var count = s.kind === 'acuerdo' ? vmOpenItems(true).length : allItems.length;
+      var countClass = count ? 'p-' + s.kind : 'zero';
       if (els.pills[s.kind]) {                   // o cabeçalho sempre mostra o total, sem filtro
-        els.pills[s.kind].textContent = String(allItems.length);
-        els.pills[s.kind].className = 'pill ' + countClass;
+        els.pills[s.kind].textContent = String(count);
+        els.pills[s.kind].className = 'pill ' + countClass + (s.kind === 'acuerdo' && !count ? ' hide' : '');
       }
-      var total = s.kind === 'historial' ? mem.history.length : allItems.length;
+      var total = s.kind === 'historial' ? mem.history.length : count;
       els.secHeads[s.kind].cnt.textContent = filtered ? items.length + ' de ' + total : String(total);
       els.secHeads[s.kind].cnt.className = 'cnt ' + (total ? 'p-' + s.kind : 'zero');
       els.secHeads[s.kind].cnt.title = filtered ? 'Filtro activo: ' + mem.ui['filtro_' + s.kind] : '';
       list.textContent = '';
       if (!items.length) { list.appendChild(el('div', 'empty', filtered ? 'Ningún técnico con este filtro ahora' : 'Ninguno')); return; }
       items.forEach(function (it) {
-        var r = el('div', 'row r-' + s.kind + (mem.seen[it.key] ? ' seen' : ''));
+        var r = el('div', 'row r-' + s.kind + (it.cls ? ' ' + it.cls : '') + (mem.seen[it.key] ? ' seen' : ''));
         if (it.emoji) r.appendChild(el('span', 'emo' + (it.anim ? ' a-' + it.anim : ''), it.emoji));
         var nm = el('span', 'n', it.name);
         if (it.id) nm.title = skillsTip(snap.cfg[it.id]);    // passar o mouse no nome mostra as habilidades
@@ -1328,10 +1727,17 @@
     ensureHistory(f.C);
     var snap = mem.lastSnap = readSnapshot(f);
     raiseEvents(snap);
+    if (ACUERDOS.length) {
+      loadCatalog(f.C);
+      mem.acuerdos = readAcuerdos(f);
+      maybePollVoicemails(f);
+      checkVoicemailTimers();
+    }
     render(snap);
   }
 
   function safeTick() {
+    if (stopped) return;
     try { tick(); } catch (e) {
       console.warn('[Vigía Five9]', e);
       mem.errors.push({ at: Date.now(), msg: String((e && e.message) || e).slice(0, 140) });   // só a mensagem, para o relato
@@ -1340,6 +1746,7 @@
   }
 
   function stop() {
+    stopped = true;
     stopTimer();
     resetBurst();
     if (tickerT) { clearTimeout(tickerT); tickerT = null; }
@@ -1354,12 +1761,35 @@
   }
 
   function status() {
-    return { version: VERSION, audio: audioCtx ? audioCtx.state : 'none', mute: !!mem.ui.mute, anim: !mem.ui.noAnim, min: !!mem.ui.min, float: floatWin ? (floatIsPip ? 'flotante' : 'aparte') : null, floatWanted: !!mem.ui.floatWanted, baseline: mem.baseline, history: mem.history.length, filtros: { pausa: mem.ui.filtro_pausa || null, habilidad: mem.ui.filtro_habilidad || null }, feedbackConfigurado: !!FEEDBACK_EMAIL, errores: mem.errors.length };
+    var vm = mem.vm;
+    return {
+      version: VERSION, audio: audioCtx ? audioCtx.state : 'none', mute: !!mem.ui.mute, anim: !mem.ui.noAnim, min: !!mem.ui.min,
+      float: floatWin ? (floatIsPip ? 'flotante' : 'aparte') : null, floatWanted: !!mem.ui.floatWanted, baseline: mem.baseline, history: mem.history.length,
+      filtros: { pausa: mem.ui.filtro_pausa || null, habilidad: mem.ui.filtro_habilidad || null }, feedbackConfigurado: !!FEEDBACK_EMAIL, errores: mem.errors.length,
+      acuerdos: ACUERDOS.map(function (a, i) {
+        var r = mem.acuerdos[i];
+        return { nombre: a.nombre, campanas: a.campaigns.length, entrantes: a.campaigns.filter(function (c) { return c.type === 'INBOUND'; }).length, llamadas: r ? r.calls.total : null, periodo: r ? r.range : null };
+      }),
+      buzones: ACUERDOS.length ? {
+        hoy: Object.keys(vm.items).length, pendientes: vmOpenItems(true).length, colasVigiladas: vm.watch.length,
+        ultimaLectura: vm.lastOkAt ? new Date(vm.lastOkAt).toLocaleTimeString('es-ES') : null, leyendo: vm.polling, error: vm.error || mem.catalog.error || null
+      } : null
+    };
   }
 
   // Demostración (para probar animación y sonido sin esperar a un técnico): __vigiaFive9.demo('WC')
   function demo(reason) {
     reason = reason || 'WC';
+    if (/buz[oó]n|voicemail/i.test(reason)) {
+      // Buzón de voz de demostración: aparece en la sección del acuerdo y avisa a los avisoMin (en ~20 s).
+      if (!ACUERDOS.length) return 'demo: no hay acuerdos configurados';
+      var ac = ACUERDOS[0];
+      var it = mem.vm.items.demo = { id: 'demo', demo: true, ac: 0, number: '600000000', created: Date.now() - (ac.avisoMin * 60000 - 20000), skillId: 'demo', state: 'QUEUED', sawOpen: true };
+      vmEvent('new', it);
+      setTimeout(function () { delete mem.vm.items.demo; safeTick(); }, 120000);
+      safeTick();
+      return 'demo: buzón de voz (se borra en 2 min)';
+    }
     var st = reason === 'Listo' ? { emoji: '🎉', msg: '¡De vuelta!', parts: ['🎉', '🎊', '✨'] } : pauseStyle(reason);
     toast(reason === 'Listo' ? 'info' : 'pausa', st.emoji + ' tecnico.demo · ' + (st.msg || reason) + ' (demostración)');
     burst(st.emoji, 'tecnico.demo · ' + (st.msg || reason), st.parts);

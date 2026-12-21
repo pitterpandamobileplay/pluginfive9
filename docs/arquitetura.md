@@ -24,7 +24,9 @@ Como a extensão funciona por dentro. Para os detalhes da tela do Five9, veja [i
 - **Endereços em que é ativado:** `https://*.five9.com/clients/supervisor/*`.
 - **Sessão:** usa a sessão de quem fez o login. Não há senha, token nem chave no código.
 - **Arquivos carregados:** `config.js` (configuração do pacote, define `window.__vigiaFive9Config`) e depois `vigia.js`, na ordem do `manifest.json`.
-- **Rede:** a fase 1 só faz uma chamada própria, `GET …/reason_codes`, para os nomes das pausas, a cada 30 minutos.
+- **Rede:** a fase 1 lê os nomes das pausas (`GET …/reason_codes`) a cada 30 minutos. Com acordos configurados, também:
+  - lê campanhas e habilidades (`GET …/campaigns`, `GET …/skills`) a cada 30 minutos;
+  - lê a lista de correios de voz das filas com correio de voz pendente. O Five9 exige criar uma vista de consulta (`POST …/voicemail_views`), que o Vigía apaga logo depois (`DELETE`). Nenhum correio de voz é alterado. Veja [Acordos](#acordos-chamadas-e-correios-de-voz).
 - **Dados guardados:** só no `localStorage` do navegador. Nada é enviado para fora. Os relatos do 📝 saem pelo programa de e-mail do coordenador, quando ele mesmo clica em Enviar.
 
 ## Ciclo de leitura
@@ -75,10 +77,48 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 - Avisa quando aparece uma habilidade inativa que não estava na leitura anterior.
 - **Nunca altera habilidades.** É decisão da supervisão.
 
+### Acordos: chamadas e correios de voz
+Opcional, ligado pela configuração do pacote (`acuerdos` em `config.js`). Serve para acompanhar um cliente cujo contrato pede, por exemplo, retorno dos correios de voz em menos de 10 minutos. **O nome do cliente e o texto das campanhas nunca ficam no código nem no GitHub.**
+
+- **Configuração:** `{ nombre, campanas, colas?, avisoMin = 8, limiteMin = 10 }`.
+  - `campanas`: texto (ou lista) contido no nome das campanhas do acordo, sem diferenciar maiúsculas nem acentos.
+  - `colas`: texto do nome das filas onde caem os correios de voz do acordo. Opcional; veja abaixo.
+- **Catálogo** (`loadCatalog()`): campanhas e habilidades do domínio, a cada 30 min. As campanhas do acordo são as que contêm o texto configurado.
+- **Chamadas** (`readAcuerdos()`): soma, nas campanhas `INBOUND` do acordo, `totalCallsCount` (recebidas), `handledCallsCount` (gestionadas) e `abandonedCallsCount` de `INBOUND_CAMPAIGN_STATISTICS`.
+  - O período é o "Intervalo de tiempo" do coordenador (`StatsFilterSettings.range`). O painel mostra o período ao lado dos números.
+  - Fora de `CURRENT_DAY`, uma dica pede «Día» nos filtros do Five9. **O Vigía não muda o filtro**, que é preferência do coordenador e vale para toda a tela dele.
+- **Correios de voz** (`maybePollVoicemails()`): as filas são compartilhadas por dezenas de campanhas, então é preciso ler a lista e filtrar pelo `campaignId`.
+  - **Quando lê:**
+    - ao abrir, as filas de `colas` e as filas onde já houve correio de voz do acordo hoje (`vigiaFive9.vm.*`);
+    - quando muda o contador `voicemailsInQueue + voicemailsInProgress` de alguma fila (`ACD_STATUS`), no máximo a cada 10 s;
+    - a cada 30 s enquanto houver fila com correio de voz pendente ou correio de voz do acordo em aberto.
+  - Sem nada pendente, não há nenhuma chamada.
+  - **Como lê** (`readSkillVoicemails()`): `POST …/voicemail_views` com os 100 mais recentes de todos os estados, depois `DELETE` da vista. As filas são lidas uma de cada vez.
+  - **Junção** (`mergeVoicemails()`): só os de hoje (meia-noite no fuso do Five9, `timeZoneID`). Um correio de voz aberto que some da lista da fila vira "Fuera de la cola" (passado a outra fila ou a um técnico).
+- **Avisos** (`vmEvent()`):
+  | Momento | Aviso | Som |
+  |---|---|---|
+  | Correio de voz novo (depois da primeira leitura) | 📼 "Nuevo buzón de voz …", animação e barra | três tons subindo (`vm`) |
+  | `avisoMin` sem ser processado | ⏰ "… esperando N min · quedan M min" | quatro bipes (`urgent`) |
+  | `limiteMin` sem ser processado | 🚨 "… sin devolver desde hace N min" | quatro bipes |
+  | Processado ou apagado | ✅/🗑️ com quem e em quanto tempo | não |
+
+  Os avisos de prazo valem uma vez por correio de voz em cada carga da página. Correios de voz já atrasados ao abrir o painel também avisam.
+- **Painel:** seção "Acuerdo {nombre}: llamadas y buzones de voz" no topo, com:
+  - linha das chamadas;
+  - dica do período;
+  - resumo ("Buzones de voz hoy: N · M pendientes · K de P devueltos a tiempo");
+  - um correio de voz por linha, com os abertos primeiro, do mais antigo para o mais novo. O tempo de espera fica verde até 5 min, amarelo até `avisoMin`, vermelho depois e piscando a partir de `limiteMin`.
+  - A pílula azul do cabeçalho conta os pendentes e some quando não há nenhum.
+- **"A tiempo"** só conta correios de voz que o painel viu abertos e depois processados: o Five9 não informa a hora do processamento.
+- **Sem `colas`**, um correio de voz que chegou e foi processado antes de o painel abrir não aparece. A linha vazia diz "ninguno desde las HH:MM".
+- **Fusos:** o "hoje" segue o fuso do Five9. As horas exibidas seguem o relógio do computador do coordenador.
+- **Privacidade:** os telefones só aparecem na tela, como no próprio Five9. Não vão para o `localStorage` nem para o relato do 📝, que leva só números.
+
 ## Interface
 - O painel fica num **Shadow DOM** (`#vigia-five9-host`), para que o CSS do Five9 e o da extensão não se misturem.
 - **Todos os textos da interface estão em espanhol.** Os comentários do código seguem em português.
-- Seções: canais, disponíveis, pausas, pausas encerradas hoje e habilidades. Cada uma mostra o total ao lado do título e pode ser recolhida.
+- Seções: acordo (só com acordos configurados, no topo), canais, disponíveis, pausas, pausas encerradas hoje e habilidades. Cada uma mostra o total ao lado do título e pode ser recolhida.
 - Clicar num técnico o marca como "visto". A marcação vale só na memória da aba.
 - Passar o mouse sobre o nome de um técnico mostra as habilidades dele (`skillsTip()`): ativas e inativas, com a prioridade.
 - O cabeçalho encolhe o título antes dos botões. "fase 1: solo avisa" fica na dica do título.
@@ -159,7 +199,9 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 - Web Audio API, sem arquivo de áudio (`tone()`):
   - **padrão:** dois tons curtos;
   - **WC:** "plop… plop", dois tons que descem rápido.
-- Toca em "entró en pausa" e "cambió de pausa", com no máximo um som a cada 1,5 s.
+  - **correio de voz novo de um acordo** (`vm`): três tons subindo;
+  - **prazo do correio de voz** (`urgent`): quatro bipes agudos.
+- Toca em "entró en pausa", "cambió de pausa" e nos avisos de correio de voz dos acordos, com no máximo um som a cada 1,5 s.
 - O navegador só libera o som depois da primeira interação com a página. O Vigía retoma o áudio a cada clique.
 
 ## Armazenamento local
@@ -168,6 +210,7 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 | `vigiaFive9.ui.v1` | preferências: minimizado, animações, seções recolhidas, filtros, mudo, tamanho e estado da janela própria |
 | `vigiaFive9.hist.{supervisorId}.{AAAA-MM-DD}` | pausas encerradas do dia, até 1000. Dias anteriores são apagados |
 | `vigiaFive9.forcePopup` | `1` força a janela comum em vez da flutuante. Serve para testes |
+| `vigiaFive9.vm.{supervisorId}.{meia-noite}.{acordos}` | só os ids das filas onde apareceu correio de voz de um acordo hoje, para reconstruir a lista ao recarregar. Dias anteriores são apagados |
 
 ## Configuração (`CFG` em `vigia.js`)
 | Parâmetro | Padrão | Significado |
@@ -183,17 +226,24 @@ A primeira leitura serve de base e não gera avisos. Os avisos só começam depo
 | `burstQueueMax` | 4 | animações grandes em espera |
 | `tickerMs` | 8000 | tempo do aviso piscando na barra minimizada |
 | `monitoredChannels` | CALL, VOICE_MAIL, CHAT, EMAIL | canais vigiados |
+| `catalogRefreshMs` | 1 800 000 | recarga das campanhas e habilidades (acordos) |
+| `vmPollMs` | 30000 | releitura das filas com correio de voz pendente |
+| `vmMinGapMs` | 10000 | intervalo mínimo entre leituras quando os contadores mudam |
+| `vmViewLimit` | 100 | correios de voz mais recentes lidos por fila |
+| `vmWarnColorMin` | 5 | minutos em que o tempo de espera fica amarelo |
 
 ## Configuração do pacote (`config.js`)
-- `extensao/config.js` define `window.__vigiaFive9Config` e é carregado antes do `vigia.js`. Hoje tem um campo: `feedbackEmail`, quem recebe os relatos do 📝.
-- **No GitHub ele fica vazio de propósito.** O e-mail real fica em `config.local.json`, na raiz do projeto, ignorado pelo git (`*.local.*`).
-- `ferramentas/empacotar.ps1` copia `manifest.json`, `vigia.js` e `LEEME.md` para `dist\vigia-five9-{versão}\`, gera ali o `config.js` com o e-mail e monta o `.zip`. A pasta `dist/` também é ignorada pelo git.
+- `extensao/config.js` define `window.__vigiaFive9Config` e é carregado antes do `vigia.js`. Campos: `feedbackEmail`, quem recebe os relatos do 📝, e `acuerdos`, os acordos acompanhados (veja [Acordos](#acordos-chamadas-e-correios-de-voz)).
+- O `config.js` do pacote é o próprio `config.local.json` (JSON também é JavaScript), com um comentário no topo.
+- **No GitHub ele fica vazio de propósito.** O e-mail e os acordos reais (nome do cliente, texto das campanhas e das filas) ficam em `config.local.json`, na raiz do projeto, ignorado pelo git (`*.local.*`).
+- `ferramentas/empacotar.ps1` copia `manifest.json`, `vigia.js` e `LEEME.md` para `dist\vigia-five9-{versão}\`, gera ali o `config.js` com essa configuração e monta o `.zip`. A pasta `dist/` também é ignorada pelo git.
 - `ferramentas/injetar-vigia.ps1` aplica o `config.local.json` da mesma forma na injeção de teste.
 
 ## Diagnóstico
 No console do navegador (F12), na aba da tela de supervisão:
 ```js
-__vigiaFive9.status()      // versão, áudio, animações, minimizado, janela própria, histórico, filtros, feedback configurado, erros…
+__vigiaFive9.status()      // versão, áudio, animações, minimizado, janela própria, histórico, filtros, feedback, erros, acordos e correios de voz…
 __vigiaFive9.demo('WC')    // mostra aviso, animação e som de uma pausa ("tecnico.demo"); demo('Listo') mostra 🎉
+__vigiaFive9.demo('buzon') // correio de voz de demonstração no 1º acordo (600 000 000), com aviso do prazo em ~20 s; some em 2 min
 __vigiaFive9.stop()        // desliga o Vigía nesta aba (até recarregar)
 ```

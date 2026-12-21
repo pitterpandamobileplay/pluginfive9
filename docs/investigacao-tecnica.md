@@ -84,6 +84,24 @@ A página recebe as mudanças por WebSocket. Eventos que interessam:
 
 Os modelos em memória (seção 2) já refletem esses eventos. O Vigía não precisa ouvir o WebSocket diretamente.
 
+### 2.5 Estatísticas de campanhas e filas (usadas pelos acordos, 0.8.0)
+Também chegam em tempo real em `S.Stats()`, cada item com o `id` da campanha, da fila ou do técnico:
+
+| Tipo | Itens | Campos úteis |
+|---|---|---|
+| `INBOUND_CAMPAIGN_STATISTICS` | uma por campanha de entrada | `totalCallsCount` (Total de llamadas: recebidas), `handledCallsCount` (gestionadas: por técnicos ou regras do IVR), `abandonedCallsCount`, `connectedCallsCount`, `finishedInIVRSuccessCallsCount`, `rejectedCallsCount` |
+| `ACD_STATUS` | uma por habilidade (fila) | `callsInQueue`, `voicemailsInQueue` (VM en Q), `voicemailsInProgress`, `voicemailsTotal`, `callsHandled`, `agentsLoggedIn` |
+| `AGENT_STATISTIC` | uma por técnico | `inboundCallsCount`, `processedVoicemailCount`… somando **todas** as campanhas (não dá para separar por campanha) |
+| `OUTBOUND_CAMPAIGN_STATISTICS`, `CAMPAIGN_STATE`, `USER_SESSION`, `STATIONS` | — | não usadas |
+
+**Período dos contadores:** segue o filtro global do coordenador, `S.StatsFilterSettings()` (`GET …/supervisors/{id}/stats_filter_settings`):
+- `range` = **"Intervalo de tiempo"** na tela: `ROLLING_HOUR` (Hora), `CURRENT_DAY` (Día, desde a meia-noite), `CURRENT_SHIFT` (Turno), `CURRENT_WEEK`, `CURRENT_MONTH`, `LIFETIME`.
+- `rollingTimePeriod` = "Período de campaña" (5 min a 3 h, ou 24 h). Pelos números observados, **não** é o período das estatísticas de campanhas de entrada: com "5 min", o total das campanhas ficou próximo do total de chamadas de entrada dos técnicos na hora.
+- `timeZoneID`: fuso do Five9 (ex.: `Europe/Madrid`), usado para o "Día".
+- O filtro é do coordenador e vale para todas as estatísticas da tela dele. O Vigía só lê.
+
+**Nomes:** os itens só têm `id`. Os nomes vêm de `GET /supsvcs/rs/svc/orgs/{tenantId}/campaigns` (`id`, `name`, `type` INBOUND/OUTBOUND/AUTODIAL, `state`, `skills`) e `GET …/orgs/{tenantId}/skills` (`id`, `name`). `Skills()` em memória só tem as habilidades do próprio supervisor.
+
 ---
 
 ## 3. Chamadas da página (sessão do coordenador logado)
@@ -95,7 +113,26 @@ As chamadas abaixo usam a sessão do navegador. Não há chave nem senha no cód
 | `GET /supsvcs/rs/svc/supervisors/{supervisorId}/agents` | cadastro dos técnicos (sem `skills`) |
 | `GET /supsvcs/rs/svc/supervisors/{supervisorId}/agents/{agentId}` | cadastro de um técnico (sem `skills`) |
 | `GET /supsvcs/rs/svc/orgs/{tenantId}/reason_codes` | motivos de pausa |
+| `GET /supsvcs/rs/svc/orgs/{tenantId}/campaigns` | campanhas do domínio: `id`, `name`, `type`, `state`, `skills` |
+| `GET /supsvcs/rs/svc/orgs/{tenantId}/skills` | habilidades (filas) do domínio: `id`, `name` |
 | `GET …/agents/{agentId}/active_skills` | **não existe** (responde 435). As habilidades só estão no modelo em memória |
+
+### 3.1.1 Correios de voz de uma fila (lista)
+É o que a tela faz na aba de correios de voz de uma habilidade. O Five9 não oferece um GET simples: a lista é uma **"vista" de consulta** no servidor.
+```
+POST {host}/supervisors/{supervisorId}/skills/{skillId}/voicemail_views
+{"limit": 100, "sortField": "CREATED", "ascending": false, "states": ["QUEUED", "ACCEPTED", "PROCESSED", "DELETED"]}
+→ {"id": "{viewId}", "recordsTotal": N, "currentPage": 0, "records": [ … ]}
+
+PUT    …/voicemail_views/{viewId}/next | /previous | (sem sufixo = recarregar)   → outra página
+DELETE …/voicemail_views/{viewId}                                               → apaga a vista
+```
+- `{host}` = `Five9.Properties.getHost()` (`…/supsvcs/rs/svc`). Os cabeçalhos são os da página: `require('dataAdapter').API.addF9Headers(opções, método, url)` antes do `$.ajax`.
+- Cada registro: `id`, `type` (`SKILL`), `state`, `number` (quem ligou), `campaignId`, `created` (ms), `userId` (técnico que pegou), `recordingsDuration` (ms), `recordings`, `comment`, `internal`.
+- Estados (`S_SKILL_VOICEMAIL_STATES`): `QUEUED` En cola, `ACCEPTED` Aceptado, `PROCESSED` Procesada, `DELETED` Borrado.
+- `sortField`: `CREATED`, `STATE`, `NUMBER`, `LENGTH`, `CAMPAIGN_FK`, `COMMENT`. Não há filtro por campanha: filtra-se pelo `campaignId` depois de ler.
+- **Nenhum correio de voz é alterado.** Mudar estado ou mover usa outros endereços (`…/voicemails/change_state`, `…/voicemails/transfer`), que o Vigía não chama.
+- Existe também `…/interactions/skills/{skillId}/subscribe` (itens em fila por WebSocket), não usado.
 
 ### 3.2 Religar canais ("Cambiar de estado"), para a fase 2
 **Confirmado ao gravar uma mudança manual feita pelo coordenador:**
@@ -141,6 +178,9 @@ Antes de achar o modelo em memória, a tabela foi estudada como fonte. Ficou reg
 ## 5. Observações da operação (sem nomes)
 - **Habilidades inativas:** numa leitura da manhã, cerca de 15 técnicos logados tinham habilidades desativadas. Algumas filas aparecem inativas em muitos técnicos ao mesmo tempo, o que indica uma decisão da supervisão. Por isso o Vigía só avisa sobre habilidades e não as reativa.
 - **Técnicos só de Chat:** alguns técnicos têm só `CHAT` cadastrado. Se isso está correto ainda está sendo verificado pela coordenação.
+- **Filas compartilhadas:** cada fila de voz atende dezenas de campanhas (de 56 a 68 na leitura feita). Por isso o contador de correios de voz de uma fila não mede um cliente; é preciso ler a lista e filtrar pela campanha.
+- **Campanhas sem fila direta:** algumas campanhas de entrada têm `skills` vazio; a fila é escolhida pelo IVR. Os correios de voz delas podem cair em filas diferentes.
+- **Volume:** numa fila movimentada, os 100 correios de voz mais recentes cobriam cerca de 10 dias. A primeira página da vista basta para o dia.
 
 ## 6. Riscos
 - **Depende da página:** uma atualização da Five9 pode mudar os módulos (`root`, `AGENT_STATE`), os campos ou os endereços.
